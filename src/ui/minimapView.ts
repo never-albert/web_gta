@@ -27,21 +27,41 @@ export class MinimapView {
     const ctx = this.ctx;
     const scale = this.size / (WORLD_HALF_EXTENT * 2);
 
-    ctx.fillStyle = '#1f2937';
+    // Asphalt road base
+    ctx.fillStyle = '#334155';
     ctx.fillRect(0, 0, this.size, this.size);
 
-    // Parks
-    ctx.fillStyle = '#166534';
+    // Golden beach strip + turquoise ocean edge on the right
+    const b = this.city.beach;
+    const [bx, bz] = this.toMap(b.x - b.width / 2, -WORLD_HALF_EXTENT);
+    ctx.fillStyle = '#fde08d';
+    ctx.fillRect(bx, bz, b.width * scale, this.size);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(this.size - 8, 0, 8, this.size);
+
+    // Parks + pond
     for (const p of this.city.parks) {
       const [mx, mz] = this.toMap(p.x - p.size / 2, p.z - p.size / 2);
+      ctx.fillStyle = '#16a34a';
       ctx.fillRect(mx, mz, p.size * scale, p.size * scale);
+      if (p.hasPond) {
+        const [cx, cz] = this.toMap(p.x, p.z);
+        ctx.fillStyle = '#0ea5e9';
+        ctx.beginPath();
+        ctx.arc(cx, cz, 7 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Buildings
-    ctx.fillStyle = '#64748b';
-    for (const b of this.city.buildings) {
-      const [mx, mz] = this.toMap(b.x - b.width / 2, b.z - b.depth / 2);
-      ctx.fillRect(mx, mz, b.width * scale, b.depth * scale);
+    // Buildings colored by style
+    for (const bld of this.city.buildings) {
+      const [mx, mz] = this.toMap(bld.x - bld.width / 2, bld.z - bld.depth / 2);
+      if (bld.style === 'skyscraper') ctx.fillStyle = '#94a3b8';
+      else if (bld.style === 'house') ctx.fillStyle = '#d97706';
+      else if (bld.style === 'container') ctx.fillStyle = '#ea580c';
+      else if (bld.style === 'commercial') ctx.fillStyle = '#f472b6';
+      else ctx.fillStyle = '#64748b';
+      ctx.fillRect(mx, mz, bld.width * scale, bld.depth * scale);
     }
 
     // Vehicles

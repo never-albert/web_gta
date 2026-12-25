@@ -15,10 +15,21 @@ describe('room code normalization & deterministic city', () => {
     expect(a).toEqual(b);
   });
 
-  it('produces spec block distribution, road graph, ramps, and spawns inside bounds', () => {
+  it('produces coastal districts, road graph, ramps, beach, props, and spawns inside bounds', () => {
     const city = generateCity(424242);
-    expect(city.parks).toHaveLength(2);
+    const districts = new Set(city.blocks.map((b) => b.district));
+    expect(districts.has('downtown')).toBe(true);
+    expect(districts.has('beach')).toBe(true);
+    expect(districts.has('suburbs')).toBe(true);
+    expect(districts.has('industrial')).toBe(true);
+    expect(districts.has('park')).toBe(true);
+    expect(districts.has('stunt')).toBe(true);
+    expect(districts.has('commercial')).toBe(true);
+
+    expect(city.parks.length).toBeGreaterThanOrEqual(1);
+    expect(city.beach.palms.length).toBeGreaterThanOrEqual(8);
     expect(city.ramps.length).toBeGreaterThanOrEqual(4);
+    expect(city.props.length).toBeGreaterThan(20);
     expect(city.roadNodes).toHaveLength(25); // 5x5 intersections
     expect(city.playerSpawns).toHaveLength(8);
     expect(city.vehicleSpawns).toHaveLength(10);
