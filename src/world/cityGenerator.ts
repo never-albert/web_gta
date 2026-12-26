@@ -444,7 +444,7 @@ export function generateCity(seed: number): CityData {
     'sports',
     'suv',
     'sedan',
-    'police',
+    'suv',
     'sports',
     'sedan',
   ];

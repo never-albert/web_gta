@@ -27,11 +27,9 @@ export class MinimapView {
     const ctx = this.ctx;
     const scale = this.size / (WORLD_HALF_EXTENT * 2);
 
-    // Asphalt road base
     ctx.fillStyle = '#334155';
     ctx.fillRect(0, 0, this.size, this.size);
 
-    // Golden beach strip + turquoise ocean edge on the right
     const b = this.city.beach;
     const [bx, bz] = this.toMap(b.x - b.width / 2, -WORLD_HALF_EXTENT);
     ctx.fillStyle = '#fde08d';
@@ -39,7 +37,6 @@ export class MinimapView {
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(this.size - 8, 0, 8, this.size);
 
-    // Parks + pond
     for (const p of this.city.parks) {
       const [mx, mz] = this.toMap(p.x - p.size / 2, p.z - p.size / 2);
       ctx.fillStyle = '#16a34a';
@@ -53,7 +50,6 @@ export class MinimapView {
       }
     }
 
-    // Buildings colored by style
     for (const bld of this.city.buildings) {
       const [mx, mz] = this.toMap(bld.x - bld.width / 2, bld.z - bld.depth / 2);
       if (bld.style === 'skyscraper') ctx.fillStyle = '#94a3b8';
@@ -64,21 +60,19 @@ export class MinimapView {
       ctx.fillRect(mx, mz, bld.width * scale, bld.depth * scale);
     }
 
-    // Vehicles
     for (const v of snapshot.vehicles) {
       const [vx, vz] = this.toMap(v.pos.x, v.pos.z);
       ctx.fillStyle = v.archetype === 'police' ? '#ef4444' : '#fbbf24';
       ctx.fillRect(vx - 2, vz - 2, 4, 4);
     }
 
-    // Players
     for (const p of snapshot.players) {
       const [px, pz] = this.toMap(p.pos.x, p.pos.z);
       if (p.id === localPlayerId) {
         ctx.save();
         ctx.translate(px, pz);
         ctx.rotate(-p.yaw);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = p.dead ? '#94a3b8' : '#ffffff';
         ctx.beginPath();
         ctx.moveTo(0, -5);
         ctx.lineTo(4, 4);
@@ -87,11 +81,33 @@ export class MinimapView {
         ctx.fill();
         ctx.restore();
       } else {
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = p.dead ? '#64748b' : '#22d3ee';
         ctx.beginPath();
         ctx.arc(px, pz, 3, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Pulsing red/blue police blips (cruisers + officers)
+    const pulse = Math.floor(Date.now() / 180) % 2 === 0;
+    const policeColor = pulse ? '#ef4444' : '#3b82f6';
+    ctx.fillStyle = policeColor;
+    for (const v of snapshot.vehicles) {
+      if (v.archetype !== 'police' || v.burned) continue;
+      const [vx, vz] = this.toMap(v.pos.x, v.pos.z);
+      ctx.beginPath();
+      ctx.arc(vx, vz, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    for (const o of snapshot.policeOfficers ?? []) {
+      if (o.dead) continue;
+      const [ox, oz] = this.toMap(o.pos.x, o.pos.z);
+      ctx.beginPath();
+      ctx.arc(ox, oz, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 

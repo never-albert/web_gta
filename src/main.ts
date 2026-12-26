@@ -1,14 +1,19 @@
 import './styles.css';
+import { AudioEngine } from './audio/audioEngine';
 import { InputManager } from './input/inputManager';
 import { RoomSession } from './net/roomSession';
 import { TrysteroTransport } from './net/transport';
 import { CameraController } from './render/cameraController';
 import { CityScene } from './render/cityRenderer';
 import { EntityRenderer } from './render/entityRenderer';
+import { VfxRenderer } from './render/vfxRenderer';
+import type { SimEvent, Vec3, WorldSnapshot } from './sim/types';
 import { ChatView } from './ui/chatView';
 import { HudView } from './ui/hudView';
+import { LeaderboardView } from './ui/leaderboardView';
 import { LobbyView, type LobbyStartRequest } from './ui/lobbyView';
 import { MinimapView } from './ui/minimapView';
+import { ShopView } from './ui/shopView';
 import { generateCity } from './world/cityGenerator';
 
 const appEl = document.getElementById('app')!;
@@ -18,6 +23,10 @@ let cleanupActiveSession: (() => void) | null = null;
 const lobby = new LobbyView(appEl, (req) => {
   void startSession(req);
 });
+
+function dist3(a: Vec3, b: Vec3): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
 
 async function startSession(req: LobbyStartRequest): Promise<void> {
   if (cleanupActiveSession) {
@@ -34,21 +43,79 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
   const city = generateCity(session.getCitySeed());
   const cityScene = new CityScene(appEl, city);
   const entityRenderer = new EntityRenderer(cityScene.scene);
+  const vfx = new VfxRenderer(cityScene.scene);
   const cameraCtrl = new CameraController();
-  const inputMgr = new InputManager(cityScene.renderer.domElement);
+  const audio = new AudioEngine();
   const minimap = new MinimapView(appEl, city);
-  const hud = new HudView(appEl, session.roomCode, session.role, () => {
-    cleanupActiveSession?.();
-    cleanupActiveSession = null;
-    lobby.setStatus('');
-    lobby.show();
+
+  const toggleMute = () => {
+    const muted = audio.toggleMute();
+    hud.setMuted(muted);
+  };
+
+  const hud = new HudView(
+    appEl,
+    session.roomCode,
+    session.role,
+    () => {
+      cleanupActiveSession?.();
+      cleanupActiveSession = null;
+      lobby.setStatus('');
+      lobby.show();
+    },
+    {
+      onToggleMute: toggleMute,
+      onVolumeChange: (v) => audio.setVolume(v),
+    },
+  );
+  hud.setMuted(audio.isMuted());
+  hud.setVolume(audio.getVolume());
+
+  const shop = new ShopView(
+    appEl,
+    (archetype) => session.requestVehicleSpawn(archetype),
+    () => inputMgr.setModalOpen(false),
+  );
+  const leaderboard = new LeaderboardView(appEl);
+
+  const inputMgr = new InputManager(cityScene.renderer.domElement, {
+    onToggleShop: () => {
+      shop.toggle();
+      inputMgr.setModalOpen(shop.isOpen());
+    },
+    onLeaderboardHeld: (visible) => leaderboard.setVisible(visible),
+    onToggleMute: toggleMute,
   });
+
   const chat = new ChatView(
     appEl,
     (text) => session.sendChat(text),
     (focused) => inputMgr.setChatFocused(focused),
   );
   session.onChat((msg) => chat.addMessage(msg));
+
+  const unlockAudio = () => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
+
+  let lastSnap: WorldSnapshot | null = null;
+  let prevCash: number | null = null;
+
+  const handleEvent = (ev: SimEvent) => {
+    const local = lastSnap?.players.find((p) => p.id === session.localPlayerId);
+    const localPos: Vec3 = local ? local.pos : { x: 0, y: 0, z: 0 };
+    if (ev.type === 'gunshot') {
+      for (const endpoint of ev.tracers) vfx.spawnTracer(ev.from, endpoint);
+      audio.playGunshot(ev.weapon, dist3(localPos, ev.from));
+    } else if (ev.type === 'explosion') {
+      vfx.spawnExplosion(ev.pos);
+      audio.playExplosion(dist3(localPos, ev.pos));
+    } else if (ev.type === 'killfeed') {
+      hud.addKillfeed(ev);
+      if (ev.victimId === session.localPlayerId) audio.playWasted();
+    }
+  };
+  session.onEvent(handleEvent);
 
   lobby.hide();
 
@@ -74,6 +141,7 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
 
     const snap = session.getRenderSnapshot(Date.now());
     if (snap) {
+      lastSnap = snap;
       entityRenderer.sync(snap, session.localPlayerId, dt);
       cameraCtrl.update(
         cityScene.camera,
@@ -86,6 +154,35 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
       );
       hud.update(snap, session.localPlayerId);
       minimap.update(snap, session.localPlayerId);
+      vfx.update(snap, dt);
+      shop.update(snap, session.localPlayerId);
+      leaderboard.update(snap, session.localPlayerId, session.getHostId());
+
+      const local = snap.players.find((p) => p.id === session.localPlayerId);
+      if (local) {
+        if (prevCash !== null && local.cash > prevCash) audio.playCashChime();
+        prevCash = local.cash;
+
+        let speedNorm = 0;
+        let drifting = false;
+        if (local.vehicleId) {
+          const veh = snap.vehicles.find((v) => v.id === local.vehicleId);
+          if (veh) {
+            speedNorm = Math.min(1, veh.speed / 40);
+            drifting = Boolean(veh.drifting);
+          }
+        }
+        let nearestPoliceDist = Infinity;
+        for (const v of snap.vehicles) {
+          if (v.archetype !== 'police' || v.burned) continue;
+          nearestPoliceDist = Math.min(nearestPoliceDist, dist3(local.pos, v.pos));
+        }
+        for (const o of snap.policeOfficers ?? []) {
+          if (o.dead) continue;
+          nearestPoliceDist = Math.min(nearestPoliceDist, dist3(local.pos, o.pos));
+        }
+        audio.updateContinuous(speedNorm, drifting, nearestPoliceDist, local.vehicleId !== null);
+      }
     }
 
     cityScene.render();
@@ -97,13 +194,19 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
   cleanupActiveSession = () => {
     cancelAnimationFrame(rafId);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
     inputMgr.releasePointerLock();
     inputMgr.dispose();
     chat.dispose();
     hud.dispose();
+    shop.dispose();
+    leaderboard.dispose();
     minimap.dispose();
+    vfx.dispose();
     entityRenderer.dispose();
     cityScene.dispose();
+    audio.dispose();
     session.destroy();
   };
 }

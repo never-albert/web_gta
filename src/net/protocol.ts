@@ -1,4 +1,4 @@
-import type { ChatMessage, PlayerInput, WorldSnapshot } from '../sim/types';
+import type { ChatMessage, PlayerInput, ShopRequest, WorldSnapshot } from '../sim/types';
 
 function finiteOr(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
@@ -35,3 +35,12 @@ export interface ChatPacket {
 }
 
 export type ChatBroadcastMsg = ChatMessage;
+
+export function sanitizeShopRequest(raw: unknown): ShopRequest | null {
+  const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const archetype = obj.archetype;
+  if (archetype === 'sedan' || archetype === 'suv' || archetype === 'sports') {
+    return { archetype };
+  }
+  return null;
+}

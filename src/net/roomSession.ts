@@ -7,10 +7,19 @@ import {
   SNAPSHOT_HZ,
 } from '../sim/constants';
 import { HostSimulation } from '../sim/hostSimulation';
-import type { ChatMessage, PlayerInput, WorldSnapshot } from '../sim/types';
+import type { ShopPurchaseResult } from '../sim/economySystem';
+import type {
+  ChatMessage,
+  PlayerInput,
+  ShopRequest,
+  SimEvent,
+  VehicleArchetypeId,
+  WorldSnapshot,
+} from '../sim/types';
 import { normalizeRoomCode, roomCodeToSeed } from '../world/prng';
 import {
   sanitizePlayerInput,
+  sanitizeShopRequest,
   type ChatBroadcastMsg,
   type ChatPacket,
   type JoinHelloMsg,
@@ -54,8 +63,11 @@ export class RoomSession {
   private chInput: Channel<PlayerInput>;
   private chSnap: Channel<WorldSnapshot>;
   private chChat: Channel<ChatPacket | ChatBroadcastMsg>;
+  private chShop: Channel<ShopRequest>;
+  private chEvent: Channel<SimEvent>;
 
   private chatListeners: Array<(msg: ChatMessage) => void> = [];
+  private eventListeners: Array<(ev: SimEvent) => void> = [];
   private peerNames = new Map<string, string>();
   private chatSeq = 0;
 
@@ -80,6 +92,8 @@ export class RoomSession {
     this.chInput = transport.makeChannel<PlayerInput>('input');
     this.chSnap = transport.makeChannel<WorldSnapshot>('snap');
     this.chChat = transport.makeChannel<ChatPacket | ChatBroadcastMsg>('chat');
+    this.chShop = transport.makeChannel<ShopRequest>('shop');
+    this.chEvent = transport.makeChannel<SimEvent>('event');
 
     if (role === 'host') {
       this.setupHost();
@@ -167,6 +181,12 @@ export class RoomSession {
       this.chChat.send(broadcast);
       this.emitChat(broadcast);
     });
+
+    this.chShop.onReceive((raw, peerId) => {
+      const req = sanitizeShopRequest(raw);
+      if (!req) return;
+      sim.requestVehicleSpawn(peerId, req.archetype);
+    });
   }
 
   private setupPeer(): void {
@@ -203,6 +223,12 @@ export class RoomSession {
       const chat = msg as ChatBroadcastMsg;
       if (typeof chat?.text === 'string' && typeof chat?.senderName === 'string') {
         this.emitChat(chat);
+      }
+    });
+
+    this.chEvent.onReceive((ev) => {
+      if (ev && typeof ev === 'object' && typeof ev.type === 'string') {
+        this.emitEvent(ev);
       }
     });
   }
@@ -249,6 +275,28 @@ export class RoomSession {
     for (const cb of this.chatListeners) cb(msg);
   }
 
+  onEvent(cb: (ev: SimEvent) => void): void {
+    this.eventListeners.push(cb);
+  }
+
+  private emitEvent(ev: SimEvent): void {
+    for (const cb of this.eventListeners) cb(ev);
+  }
+
+  getHostId(): string | null {
+    return this.role === 'host' ? this.localPlayerId : this.hostPeerId;
+  }
+
+  requestVehicleSpawn(archetype: VehicleArchetypeId): ShopPurchaseResult | null {
+    if (this.role === 'host' && this.hostSim) {
+      return this.hostSim.requestVehicleSpawn(this.localPlayerId, archetype);
+    }
+    if (this.role === 'peer' && this.hostPeerId) {
+      this.chShop.send({ archetype }, this.hostPeerId);
+    }
+    return null;
+  }
+
   update(nowMs: number): void {
     if (this.lastUpdateMs === null) {
       this.lastUpdateMs = nowMs;
@@ -271,6 +319,11 @@ export class RoomSession {
       if (nowMs - this.lastSnapshotBroadcastMs >= 1000 / SNAPSHOT_HZ) {
         this.lastSnapshotBroadcastMs = nowMs;
         this.chSnap.send(this.hostSim.getSnapshot(nowMs));
+      }
+      const events = this.hostSim.drainEvents();
+      for (const ev of events) {
+        this.chEvent.send(ev);
+        this.emitEvent(ev);
       }
     } else if (this.role === 'peer') {
       if (this.status === 'connected' && nowMs - this.lastSnapshotRecvMs > HOST_TIMEOUT_MS) {

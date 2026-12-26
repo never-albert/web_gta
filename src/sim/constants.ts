@@ -15,6 +15,23 @@ export const WORLD_HALF_EXTENT = (GRID_BLOCKS * CELL_STRIDE + ROAD_WIDTH) / 2;
 
 export const ENTER_VEHICLE_RADIUS = 3.5;
 
+export const RESPAWN_DELAY_S = 4.0;
+export const VEHICLE_RESPAWN_S = 15.0;
+export const EXPLOSION_RADIUS = 8.0;
+export const EXPLOSION_DAMAGE = 120;
+export const MAX_VEHICLES = 18;
+export const SEDAN_COOLDOWN_S = 20;
+export const STARTING_CASH = 200;
+export const FRAG_REWARD = 150;
+export const POLICE_TAKEDOWN_REWARD = 75;
+export const EVASION_REWARD = 100;
+export const MAX_POLICE_UNITS = 6;
+export const POLICE_OFFICER_HP = 60;
+export const OFFICER_DESPAWN_S = 10;
+export const WANTED_MAX_STARS = 5;
+export const WANTED_DECAY_S = 20;
+export const WANTED_POLICE_RADIUS = 45;
+
 export const PLAYER_SPEEDS = {
   walk: 6.0,
   sprint: 9.5,

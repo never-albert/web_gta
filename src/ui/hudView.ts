@@ -1,5 +1,19 @@
 import { ENTER_VEHICLE_RADIUS, VEHICLE_ARCHETYPES } from '../sim/constants';
-import type { WorldSnapshot } from '../sim/types';
+import type { KillfeedEvent, WorldSnapshot } from '../sim/types';
+import { WEAPONS, WEAPON_ORDER } from '../sim/weapons';
+
+export interface HudAudioCallbacks {
+  onToggleMute?: () => void;
+  onVolumeChange?: (volume: number) => void;
+}
+
+interface KillfeedEntry {
+  el: HTMLElement;
+  expiresAt: number;
+}
+
+const KILLFEED_TTL_MS = 6000;
+const KILLFEED_MAX = 5;
 
 export class HudView {
   readonly el: HTMLElement;
@@ -10,12 +24,23 @@ export class HudView {
   private crosshairEl: HTMLElement;
   private playersCountEl: HTMLElement;
   private disconnectedModal: HTMLElement;
+  private wantedEl: HTMLElement;
+  private cashEl: HTMLElement;
+  private weaponNameEl: HTMLElement;
+  private ammoEl: HTMLElement;
+  private killfeedEl: HTMLElement;
+  private wastedEl: HTMLElement;
+  private respawnEl: HTMLElement;
+  private muteBtn: HTMLButtonElement;
+  private volumeSlider: HTMLInputElement;
+  private killfeed: KillfeedEntry[] = [];
 
   constructor(
     container: HTMLElement,
     roomCode: string,
     role: 'host' | 'peer',
     onReturnLobby: () => void,
+    audioCallbacks: HudAudioCallbacks = {},
   ) {
     this.el = document.createElement('div');
     this.el.className = 'hud-root';
@@ -26,12 +51,29 @@ export class HudView {
           <span id="hud-players">1 online</span>
           <button id="btn-copy-link" class="btn-mini">Copy Link</button>
         </div>
+        <div class="hud-stats">
+          <div id="hud-wanted" class="wanted-stars">☆☆☆☆☆</div>
+          <div id="hud-cash" class="cash-readout">$200</div>
+        </div>
+        <div class="hud-weapon">
+          <span id="hud-weapon-name" class="weapon-name">Pistol</span>
+          <span id="hud-ammo" class="weapon-ammo">12 / 12</span>
+        </div>
+        <div class="hud-audio">
+          <button id="btn-mute" class="btn-mini">[M] Sound: On</button>
+          <input id="hud-volume" class="volume-slider" type="range" min="0" max="100" value="80" />
+        </div>
+        <div id="hud-killfeed" class="killfeed"></div>
       </div>
       <div id="hud-crosshair" class="crosshair">+</div>
       <div id="hud-interact" class="interact-prompt" style="display:none"></div>
       <div class="hud-bottom-right">
         <div id="hud-speed" class="speed-box" style="display:none">0 km/h</div>
         <div class="hp-bar"><div id="hud-hp-fill" class="hp-fill"></div><span id="hud-hp-text">100</span></div>
+      </div>
+      <div id="hud-wasted" class="wasted-overlay" style="display:none">
+        <div class="wasted-title">WASTED</div>
+        <div id="hud-respawn" class="wasted-sub">Respawning in 4.0s</div>
       </div>
       <div id="hud-disconnected" class="modal-overlay" style="display:none">
         <div class="modal-card">
@@ -50,21 +92,87 @@ export class HudView {
     this.crosshairEl = this.el.querySelector('#hud-crosshair')!;
     this.playersCountEl = this.el.querySelector('#hud-players')!;
     this.disconnectedModal = this.el.querySelector('#hud-disconnected')!;
+    this.wantedEl = this.el.querySelector('#hud-wanted')!;
+    this.cashEl = this.el.querySelector('#hud-cash')!;
+    this.weaponNameEl = this.el.querySelector('#hud-weapon-name')!;
+    this.ammoEl = this.el.querySelector('#hud-ammo')!;
+    this.killfeedEl = this.el.querySelector('#hud-killfeed')!;
+    this.wastedEl = this.el.querySelector('#hud-wasted')!;
+    this.respawnEl = this.el.querySelector('#hud-respawn')!;
+    this.muteBtn = this.el.querySelector('#btn-mute')!;
+    this.volumeSlider = this.el.querySelector('#hud-volume')!;
 
     this.el.querySelector('#btn-copy-link')!.addEventListener('click', () => {
       void navigator.clipboard?.writeText(window.location.href);
     });
     this.el.querySelector('#btn-back-lobby')!.addEventListener('click', onReturnLobby);
+    this.muteBtn.addEventListener('click', () => audioCallbacks.onToggleMute?.());
+    this.volumeSlider.addEventListener('input', () => {
+      audioCallbacks.onVolumeChange?.(Number(this.volumeSlider.value) / 100);
+    });
+  }
+
+  setMuted(muted: boolean): void {
+    this.muteBtn.textContent = muted ? '[M] Sound: Off' : '[M] Sound: On';
+  }
+
+  setVolume(volume: number): void {
+    this.volumeSlider.value = String(Math.round(Math.max(0, Math.min(1, volume)) * 100));
+  }
+
+  addKillfeed(ev: KillfeedEvent): void {
+    const row = document.createElement('div');
+    row.className = 'killfeed-row';
+    const killer = ev.killerName ? `${ev.killerName} ` : '';
+    row.textContent = `${killer}[${ev.weaponLabel}] ${ev.victimName}`;
+    this.killfeedEl.appendChild(row);
+    this.killfeed.push({ el: row, expiresAt: Date.now() + KILLFEED_TTL_MS });
+    while (this.killfeed.length > KILLFEED_MAX) {
+      const old = this.killfeed.shift();
+      old?.el.remove();
+    }
+  }
+
+  private pruneKillfeed(now: number): void {
+    while (this.killfeed.length > 0 && this.killfeed[0].expiresAt <= now) {
+      const old = this.killfeed.shift();
+      old?.el.remove();
+    }
   }
 
   update(snapshot: WorldSnapshot, localPlayerId: string): void {
     this.playersCountEl.textContent = `${snapshot.players.length} online`;
+    this.pruneKillfeed(Date.now());
     const local = snapshot.players.find((p) => p.id === localPlayerId);
     if (!local) return;
 
     const hpPct = Math.max(0, Math.min(100, local.hp));
     this.hpFill.style.width = `${hpPct}%`;
+    this.hpFill.style.background = hpPct < 35 ? '#ef4444' : '#22c55e';
     this.hpText.textContent = `${Math.round(hpPct)} HP`;
+
+    const stars = Math.max(0, Math.min(5, local.wantedStars));
+    this.wantedEl.textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+    this.wantedEl.className = stars > 0 ? 'wanted-stars wanted-active' : 'wanted-stars';
+    this.cashEl.textContent = `$${local.cash}`;
+
+    const weaponId = WEAPON_ORDER[local.weaponSlot] ?? 'pistol';
+    const weapon = WEAPONS[weaponId];
+    this.weaponNameEl.textContent = weapon.label;
+    this.ammoEl.textContent = local.reloading
+      ? 'RELOADING'
+      : `${local.ammo} / ${weapon.magSize}`;
+    this.ammoEl.className = local.reloading ? 'weapon-ammo reloading' : 'weapon-ammo';
+
+    if (local.dead) {
+      this.wastedEl.style.display = 'flex';
+      this.respawnEl.textContent = `Respawning in ${Math.max(0, local.respawnTimer).toFixed(1)}s`;
+      this.crosshairEl.style.display = 'none';
+      this.speedEl.style.display = 'none';
+      this.interactEl.style.display = 'none';
+      return;
+    }
+    this.wastedEl.style.display = 'none';
 
     const driving = local.vehicleId !== null;
     this.crosshairEl.style.display = driving ? 'none' : 'block';
@@ -77,6 +185,7 @@ export class HudView {
       let nearestLabel: string | null = null;
       let bestDist = ENTER_VEHICLE_RADIUS;
       for (const v of snapshot.vehicles) {
+        if (v.burned) continue;
         if (v.seats[0] !== null && v.seats[1] !== null) continue;
         const d = Math.hypot(v.pos.x - local.pos.x, v.pos.z - local.pos.z);
         if (d <= bestDist) {

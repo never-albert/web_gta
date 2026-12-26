@@ -78,12 +78,12 @@ export class SnapshotBuffer {
     if (this.buffer.length === 1) return this.buffer[0].snapshot;
 
     const targetTime = renderTimeMs - this.interpDelayMs;
-    if (targetTime <= this.buffer[0].recvTimeMs) {
-      return this.buffer[0].snapshot;
-    }
     const last = this.buffer[this.buffer.length - 1];
     if (targetTime >= last.recvTimeMs) {
       return last.snapshot;
+    }
+    if (targetTime <= this.buffer[0].recvTimeMs) {
+      return this.buffer[0].snapshot;
     }
 
     for (let i = 0; i < this.buffer.length - 1; i++) {
@@ -123,11 +123,23 @@ export class SnapshotBuffer {
       };
     });
 
+    const aOfficers = new Map((a.policeOfficers ?? []).map((o) => [o.id, o]));
+    const policeOfficers = (b.policeOfficers ?? []).map((bo) => {
+      const ao = aOfficers.get(bo.id);
+      if (!ao) return bo;
+      return {
+        ...bo,
+        pos: lerpVec3(ao.pos, bo.pos, t),
+        yaw: lerpAngle(ao.yaw, bo.yaw, t),
+      };
+    });
+
     return {
       tick: b.tick,
       serverTimeMs: lerp(a.serverTimeMs, b.serverTimeMs, t),
       players,
       vehicles,
+      policeOfficers,
     };
   }
 }

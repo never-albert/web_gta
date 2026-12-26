@@ -13,8 +13,23 @@ interface PlayerMeshSet {
 
 interface VehicleMeshSet {
   group: THREE.Group;
+  paintMat: THREE.MeshStandardMaterial;
+  roofMat: THREE.MeshStandardMaterial;
   lightRed?: THREE.Mesh;
   lightBlue?: THREE.Mesh;
+  lightRedMat?: THREE.MeshBasicMaterial;
+  lightBlueMat?: THREE.MeshBasicMaterial;
+}
+
+interface OfficerMeshSet {
+  group: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  walkPhase: number;
+  lastX: number;
+  lastZ: number;
 }
 
 function createNameTag(name: string): THREE.Sprite {
@@ -44,6 +59,7 @@ export class EntityRenderer {
   private readonly scene: THREE.Scene;
   private playerMeshes = new Map<string, PlayerMeshSet>();
   private vehicleMeshes = new Map<string, VehicleMeshSet>();
+  private officerMeshes = new Map<string, OfficerMeshSet>();
   private sirenTimer = 0;
 
   constructor(scene: THREE.Scene) {
@@ -52,6 +68,7 @@ export class EntityRenderer {
 
   private createPlayerMesh(p: PlayerState): PlayerMeshSet {
     const group = new THREE.Group();
+    group.rotation.order = 'YXZ';
 
     const torso = new THREE.Mesh(
       new THREE.BoxGeometry(0.62, 0.72, 0.34),
@@ -69,7 +86,6 @@ export class EntityRenderer {
     head.castShadow = true;
     group.add(head);
 
-    // Hair / cap & sunglasses
     const hair = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.14, 0.44),
       new THREE.MeshLambertMaterial({ color: 0x1e293b }),
@@ -109,6 +125,62 @@ export class EntityRenderer {
     return { group, leftLeg, rightLeg, leftArm, rightArm, walkPhase: 0 };
   }
 
+  private createOfficerMesh(): OfficerMeshSet {
+    const group = new THREE.Group();
+    group.rotation.order = 'YXZ';
+
+    const uniformMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.74, 0.36), uniformMat);
+    torso.position.y = 0.22;
+    torso.castShadow = true;
+    group.add(torso);
+
+    const badge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+    );
+    badge.position.set(-0.18, 0.38, -0.2);
+    group.add(badge);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.4, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.75 }),
+    );
+    head.position.y = 0.84;
+    head.castShadow = true;
+    group.add(head);
+
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.46), darkMat);
+    cap.position.set(0, 1.06, 0.02);
+    group.add(cap);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.2), darkMat);
+    brim.position.set(0, 1.0, -0.26);
+    group.add(brim);
+
+    const armGeo = new THREE.BoxGeometry(0.2, 0.62, 0.2);
+    const leftArm = new THREE.Mesh(armGeo, uniformMat);
+    leftArm.position.set(-0.44, 0.22, 0);
+    leftArm.castShadow = true;
+    const rightArm = new THREE.Mesh(armGeo, uniformMat);
+    rightArm.position.set(0.44, 0.22, 0);
+    rightArm.castShadow = true;
+    group.add(leftArm, rightArm);
+
+    const legGeo = new THREE.BoxGeometry(0.24, 0.66, 0.24);
+    const leftLeg = new THREE.Mesh(legGeo, darkMat);
+    leftLeg.position.set(-0.16, -0.48, 0);
+    leftLeg.castShadow = true;
+    const rightLeg = new THREE.Mesh(legGeo, darkMat);
+    rightLeg.position.set(0.16, -0.48, 0);
+    rightLeg.castShadow = true;
+    group.add(leftLeg, rightLeg);
+
+    this.scene.add(group);
+    return { group, leftLeg, rightLeg, leftArm, rightArm, walkPhase: 0, lastX: 0, lastZ: 0 };
+  }
+
   private createVehicleMesh(v: VehicleState): VehicleMeshSet {
     const spec = VEHICLE_ARCHETYPES[v.archetype];
     const group = new THREE.Group();
@@ -130,14 +202,12 @@ export class EntityRenderer {
       metalness: 0.2,
     });
 
-    // Main lower chassis
     const body = new THREE.Mesh(new THREE.BoxGeometry(2.0, bodyH, 4.2), paintMat);
     body.position.y = 0.08;
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
 
-    // Front & rear bumpers
     const bumperGeo = new THREE.BoxGeometry(2.06, 0.22, 0.22);
     const frontBumper = new THREE.Mesh(bumperGeo, bumperMat);
     frontBumper.position.set(0, -0.14, 2.12);
@@ -145,13 +215,13 @@ export class EntityRenderer {
     rearBumper.position.set(0, -0.14, -2.12);
     group.add(frontBumper, rearBumper);
 
-    // Upper cabin + tinted glass band
     const cabinH = v.archetype === 'sports' ? 0.44 : v.archetype === 'suv' ? 0.62 : 0.54;
     const cabinLen = v.archetype === 'suv' ? 2.65 : v.archetype === 'sports' ? 1.85 : 2.15;
     const cabinZ = v.archetype === 'suv' ? -0.25 : -0.18;
-    const cabinRoofMat = v.archetype === 'police'
-      ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
-      : paintMat;
+    const roofMat =
+      v.archetype === 'police'
+        ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 })
+        : paintMat;
 
     const glassBand = new THREE.Mesh(
       new THREE.BoxGeometry(1.74, cabinH * 0.78, cabinLen),
@@ -163,13 +233,12 @@ export class EntityRenderer {
 
     const roof = new THREE.Mesh(
       new THREE.BoxGeometry(1.78, cabinH * 0.28, cabinLen - 0.16),
-      cabinRoofMat,
+      roofMat,
     );
     roof.position.set(0, bodyH / 2 + cabinH * 0.86 + 0.04, cabinZ);
     roof.castShadow = true;
     group.add(roof);
 
-    // Sports rear spoiler
     if (v.archetype === 'sports') {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.1, 0.35), bumperMat);
       wing.position.set(0, bodyH / 2 + 0.34, -1.9);
@@ -181,7 +250,6 @@ export class EntityRenderer {
       group.add(wing, sL, sR);
     }
 
-    // Headlights (front +Z) & Taillights (rear -Z)
     const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
     const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const lightGeo = new THREE.BoxGeometry(0.42, 0.18, 0.08);
@@ -193,7 +261,6 @@ export class EntityRenderer {
       group.add(hl, tl);
     }
 
-    // Wheels with silver alloy hubs
     const tireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
     tireGeo.rotateZ(Math.PI / 2);
     const tireMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
@@ -216,20 +283,23 @@ export class EntityRenderer {
       group.add(tire, hub);
     }
 
-    // Police lightbar
     let lightRed: THREE.Mesh | undefined;
     let lightBlue: THREE.Mesh | undefined;
+    let lightRedMat: THREE.MeshBasicMaterial | undefined;
+    let lightBlueMat: THREE.MeshBasicMaterial | undefined;
     if (v.archetype === 'police') {
       const barGeo = new THREE.BoxGeometry(0.55, 0.16, 0.24);
-      lightRed = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      lightRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      lightRed = new THREE.Mesh(barGeo, lightRedMat);
       lightRed.position.set(-0.28, bodyH / 2 + cabinH + 0.14, -0.15);
-      lightBlue = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+      lightBlueMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+      lightBlue = new THREE.Mesh(barGeo, lightBlueMat);
       lightBlue.position.set(0.28, bodyH / 2 + cabinH + 0.14, -0.15);
       group.add(lightRed, lightBlue);
     }
 
     this.scene.add(group);
-    return { group, lightRed, lightBlue };
+    return { group, paintMat, roofMat, lightRed, lightBlue, lightRedMat, lightBlueMat };
   }
 
   sync(snapshot: WorldSnapshot, _localPlayerId: string, dt: number): void {
@@ -245,10 +315,10 @@ export class EntityRenderer {
         this.playerMeshes.set(p.id, entry);
       }
       entry.group.visible = p.vehicleId === null;
-      entry.group.position.set(p.pos.x, p.pos.y, p.pos.z);
-      entry.group.rotation.y = p.yaw;
+      entry.group.position.set(p.pos.x, p.dead ? 0.55 : p.pos.y, p.pos.z);
+      entry.group.rotation.set(0, p.yaw, p.dead ? Math.PI / 2 : 0);
 
-      if (p.speed > 0.5 && p.vehicleId === null) {
+      if (p.speed > 0.5 && p.vehicleId === null && !p.dead) {
         entry.walkPhase += dt * p.speed * 1.8;
         const swing = Math.sin(entry.walkPhase) * 0.55;
         entry.leftLeg.rotation.x = swing;
@@ -281,13 +351,27 @@ export class EntityRenderer {
       entry.group.position.set(v.pos.x, v.pos.y, v.pos.z);
       entry.group.quaternion.set(v.rot.x, v.rot.y, v.rot.z, v.rot.w);
 
-      if (entry.lightRed && entry.lightBlue) {
-        (entry.lightRed.material as THREE.MeshBasicMaterial).color.setHex(
-          flash ? 0xff2222 : 0x440000,
-        );
-        (entry.lightBlue.material as THREE.MeshBasicMaterial).color.setHex(
-          flash ? 0x001144 : 0x3b82f6,
-        );
+      const spec = VEHICLE_ARCHETYPES[v.archetype];
+      if (v.burned) {
+        entry.paintMat.color.setHex(0x1f2937);
+        entry.paintMat.roughness = 0.95;
+        entry.paintMat.metalness = 0.05;
+        entry.roofMat.color.setHex(0x1f2937);
+      } else {
+        entry.paintMat.color.setHex(spec.color);
+        entry.paintMat.roughness = 0.28;
+        entry.paintMat.metalness = 0.35;
+        entry.roofMat.color.setHex(v.archetype === 'police' ? 0xf8fafc : spec.color);
+      }
+
+      if (entry.lightRedMat && entry.lightBlueMat) {
+        if (v.burned) {
+          entry.lightRedMat.color.setHex(0x220000);
+          entry.lightBlueMat.color.setHex(0x000022);
+        } else {
+          entry.lightRedMat.color.setHex(flash ? 0xff2222 : 0x440000);
+          entry.lightBlueMat.color.setHex(flash ? 0x001144 : 0x3b82f6);
+        }
       }
     }
 
@@ -297,12 +381,52 @@ export class EntityRenderer {
         this.vehicleMeshes.delete(id);
       }
     }
+
+    const activeOfficers = new Set<string>();
+    for (const o of snapshot.policeOfficers ?? []) {
+      activeOfficers.add(o.id);
+      let entry = this.officerMeshes.get(o.id);
+      if (!entry) {
+        entry = this.createOfficerMesh();
+        entry.lastX = o.pos.x;
+        entry.lastZ = o.pos.z;
+        this.officerMeshes.set(o.id, entry);
+      }
+      const moved = Math.hypot(o.pos.x - entry.lastX, o.pos.z - entry.lastZ);
+      entry.lastX = o.pos.x;
+      entry.lastZ = o.pos.z;
+      entry.group.position.set(o.pos.x, o.dead ? 0.55 : o.pos.y, o.pos.z);
+      entry.group.rotation.set(0, o.yaw, o.dead ? Math.PI / 2 : 0);
+
+      if (!o.dead && moved > 0.005) {
+        entry.walkPhase += Math.min(1, moved * 6) * 1.6;
+        const swing = Math.sin(entry.walkPhase) * 0.5;
+        entry.leftLeg.rotation.x = swing;
+        entry.rightLeg.rotation.x = -swing;
+        entry.leftArm.rotation.x = -swing * 0.7;
+        entry.rightArm.rotation.x = swing * 0.7;
+      } else {
+        entry.leftLeg.rotation.x = 0;
+        entry.rightLeg.rotation.x = 0;
+        entry.leftArm.rotation.x = 0;
+        entry.rightArm.rotation.x = 0;
+      }
+    }
+
+    for (const [id, entry] of this.officerMeshes) {
+      if (!activeOfficers.has(id)) {
+        this.scene.remove(entry.group);
+        this.officerMeshes.delete(id);
+      }
+    }
   }
 
   dispose(): void {
     for (const e of this.playerMeshes.values()) this.scene.remove(e.group);
     for (const e of this.vehicleMeshes.values()) this.scene.remove(e.group);
+    for (const e of this.officerMeshes.values()) this.scene.remove(e.group);
     this.playerMeshes.clear();
     this.vehicleMeshes.clear();
+    this.officerMeshes.clear();
   }
 }

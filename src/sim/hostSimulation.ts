@@ -1,23 +1,40 @@
 import {
   DT,
   ENTER_VEHICLE_RADIUS,
+  EVASION_REWARD,
   PLAYER_SPEEDS,
+  STARTING_CASH,
   VEHICLE_ARCHETYPES,
   WORLD_HALF_EXTENT,
 } from './constants';
+import { CombatSystem, type CombatContext } from './combatSystem';
+import { EconomySystem, type ShopPurchaseResult } from './economySystem';
 import { PhysicsWorld } from './physicsWorld';
+import { PoliceAI } from './policeAI';
 import { applyArcadeVehicleControl } from './vehiclePhysics';
+import { WantedSystem } from './wantedSystem';
+import {
+  clampWeaponSlot,
+  createWeaponInventory,
+  startReload,
+  tickWeaponInventory,
+  tryFireWeapon,
+  type PlayerWeaponInventory,
+} from './weapons';
 import {
   InputButton,
   type PlayerInput,
   type PlayerState,
   type Quat,
+  type SimEvent,
   type Vec3,
   type VehicleArchetypeId,
   type VehicleState,
   type WorldSnapshot,
 } from './types';
+import type { SimPlayer, SimVehicle } from './simEntities';
 import { generateCity, type CityData } from '../world/cityGenerator';
+import { createPrng } from '../world/prng';
 
 const PLAYER_COLORS = [
   0x2563eb,
@@ -30,19 +47,16 @@ const PLAYER_COLORS = [
   0x4f46e5,
 ];
 
-interface InternalPlayer extends PlayerState {
-  velY: number;
-  grounded: boolean;
+interface InternalPlayer extends SimPlayer {
+  color: number;
   input: PlayerInput;
   prevInteract: boolean;
+  inventory: PlayerWeaponInventory;
+  weaponSlot: number;
 }
 
-interface InternalVehicle {
-  id: string;
-  archetype: VehicleArchetypeId;
-  hp: number;
-  speed: number;
-  seats: [string | null, string | null];
+interface InternalVehicle extends SimVehicle {
+  policeTheftRecorded: boolean;
 }
 
 function emptyInput(): PlayerInput {
@@ -63,14 +77,40 @@ function rotateHorizontal(v: Vec3, q: Quat): Vec3 {
 export class HostSimulation {
   private readonly city: CityData;
   private readonly physics: PhysicsWorld;
-  private players = new Map<string, InternalPlayer>();
-  private vehicles = new Map<string, InternalVehicle>();
+  private readonly players = new Map<string, InternalPlayer>();
+  private readonly vehicles = new Map<string, InternalVehicle>();
+  private readonly wanted = new WantedSystem();
+  private readonly economy = new EconomySystem();
+  private readonly combat: CombatSystem;
+  private readonly policeAI: PoliceAI;
+  private readonly combatRng: () => number;
+  private readonly respawnRng: () => number;
+  private events: SimEvent[] = [];
   private tickCount = 0;
   private nextColorIndex = 0;
+  private nextVehicleSeq = 0;
+  private vehicleRespawnCursor = 0;
 
   private constructor(city: CityData, physics: PhysicsWorld) {
     this.city = city;
     this.physics = physics;
+    this.combatRng = createPrng((city.seed ^ 0x51f15e) >>> 0);
+    this.respawnRng = createPrng((city.seed ^ 0x9e3779b9) >>> 0);
+    this.combat = new CombatSystem(this.createCombatContext());
+    this.policeAI = new PoliceAI({
+      city,
+      physics,
+      players: this.players,
+      vehicles: this.vehicles,
+      wanted: this.wanted,
+      combat: this.combat,
+      emit: (ev) => {
+        this.events.push(ev);
+      },
+      spawnPoliceCruiser: (pos, yaw) => this.spawnVehicle('police', pos, yaw, true),
+      removeVehicle: (id) => this.removeVehicle(id),
+      isPointClear: (x, y, z, r) => this.physics.isPointClearOfBuildings(x, y, z, r),
+    });
     this.spawnInitialVehicles();
   }
 
@@ -80,18 +120,100 @@ export class HostSimulation {
     return new HostSimulation(city, physics);
   }
 
+  private createCombatContext(): CombatContext {
+    return {
+      physics: this.physics,
+      players: this.players,
+      vehicles: this.vehicles,
+      getOfficers: () => this.policeAI.getOfficers(),
+      getVehicleIdByCollider: (handle) => this.physics.getVehicleIdByCollider(handle),
+      emit: (ev) => {
+        this.events.push(ev);
+      },
+      damageOfficer: (officerId, damage, attackerId, cause) =>
+        this.policeAI.damageOfficer(officerId, damage, attackerId, cause),
+      onPlayerHit: (_victimId, attackerId, _cause) => {
+        const attacker = this.players.get(attackerId);
+        if (attacker && !attacker.dead) this.wanted.recordCrime(attackerId, 'assault');
+      },
+      onPlayerKilled: (victimId, attackerId, _cause) => {
+        this.wanted.resetWanted(victimId);
+        if (attackerId && attackerId !== victimId) {
+          const attacker = this.players.get(attackerId);
+          if (attacker && !attacker.dead) this.wanted.recordCrime(attackerId, 'murder');
+        }
+      },
+      onVehicleExploded: (vehicleId) => {
+        const v = this.vehicles.get(vehicleId);
+        if (v && v.archetype === 'police') {
+          this.policeAI.onVehicleExploded(vehicleId);
+          this.removeVehicle(vehicleId);
+        }
+      },
+      respawnPlayer: (p) => {
+        const ip = p as InternalPlayer;
+        ip.inventory = createWeaponInventory();
+        ip.weaponSlot = clampWeaponSlot(ip.input.weaponSlot);
+        ip.prevInteract = (ip.input.buttons & InputButton.INTERACT) !== 0;
+      },
+      respawnVehicle: (v) => {
+        v.speed = 0;
+        v.drifting = false;
+        const iv = v as InternalVehicle;
+        iv.policeTheftRecorded = false;
+      },
+      getPlayerRespawnPoint: () => this.findPlayerRespawnPoint(),
+      getVehicleRespawnPoint: () => this.findVehicleRespawnPoint(),
+    };
+  }
+
   private spawnInitialVehicles(): void {
-    this.city.vehicleSpawns.forEach((sp, idx) => {
-      const id = `veh_${idx + 1}`;
-      this.physics.addVehicle(id, sp.archetype, { x: sp.x, y: sp.y, z: sp.z }, sp.yaw);
-      this.vehicles.set(id, {
-        id,
-        archetype: sp.archetype,
-        hp: VEHICLE_ARCHETYPES[sp.archetype].maxHp,
-        speed: 0,
-        seats: [null, null],
-      });
+    this.city.vehicleSpawns.forEach((sp) => {
+      this.spawnVehicle(sp.archetype, { x: sp.x, y: sp.y, z: sp.z }, sp.yaw);
     });
+  }
+
+  private spawnVehicle(
+    archetype: VehicleArchetypeId,
+    pos: Vec3,
+    yaw: number,
+    aiControlled = false,
+  ): string {
+    const seq = ++this.nextVehicleSeq;
+    const id = `veh_${seq}`;
+    this.physics.addVehicle(id, archetype, pos, yaw);
+    const vehicle: InternalVehicle = {
+      id,
+      archetype,
+      hp: VEHICLE_ARCHETYPES[archetype].maxHp,
+      burned: false,
+      respawnTimer: 0,
+      seats: [null, null],
+      speed: 0,
+      drifting: false,
+      spawnedSeq: seq,
+      aiControlled,
+      policeTheftRecorded: false,
+    };
+    this.vehicles.set(id, vehicle);
+    return id;
+  }
+
+  private removeVehicle(id: string): void {
+    const v = this.vehicles.get(id);
+    if (!v) return;
+    for (let i = 0; i < 2; i++) {
+      const occ = v.seats[i];
+      if (!occ) continue;
+      const p = this.players.get(occ);
+      if (p && p.vehicleId === id) {
+        p.vehicleId = null;
+        p.seatIndex = null;
+      }
+    }
+    this.physics.removeVehicle(id);
+    this.vehicles.delete(id);
+    this.policeAI?.onVehicleRemoved(id);
   }
 
   getCity(): CityData {
@@ -104,7 +226,7 @@ export class HostSimulation {
 
   addPlayer(id: string, name: string): PlayerState {
     const existing = this.players.get(id);
-    if (existing) return existing;
+    if (existing) return this.toPlayerState(existing);
 
     const spawn = this.city.playerSpawns[this.players.size % this.city.playerSpawns.length];
     const color = PLAYER_COLORS[this.nextColorIndex % PLAYER_COLORS.length];
@@ -116,17 +238,24 @@ export class HostSimulation {
       pos: { x: spawn.x, y: spawn.y, z: spawn.z },
       yaw: spawn.yaw,
       hp: 100,
+      speed: 0,
+      dead: false,
+      respawnTimer: 0,
       vehicleId: null,
       seatIndex: null,
-      speed: 0,
-      color,
+      cash: STARTING_CASH,
+      frags: 0,
+      deaths: 0,
       velY: 0,
       grounded: true,
+      color,
       input: emptyInput(),
       prevInteract: false,
+      inventory: createWeaponInventory(),
+      weaponSlot: 0,
     };
     this.players.set(id, player);
-    return player;
+    return this.toPlayerState(player);
   }
 
   removePlayer(id: string): void {
@@ -138,6 +267,7 @@ export class HostSimulation {
         veh.seats[p.seatIndex] = null;
       }
     }
+    this.wanted.resetWanted(id);
     this.players.delete(id);
   }
 
@@ -156,54 +286,137 @@ export class HostSimulation {
     this.physics.setVehiclePosition(id, pos);
   }
 
+  damagePlayerForTest(
+    victimId: string,
+    damage: number,
+    attackerId: string | null,
+    cause: 'pistol' | 'smg' | 'shotgun' | 'explosion' | 'car' | 'police',
+  ): void {
+    this.combat.applyPlayerDamage(victimId, damage, attackerId, cause);
+  }
+
+  damageVehicleForTest(
+    vehicleId: string,
+    damage: number,
+    attackerId: string | null,
+    cause: 'pistol' | 'smg' | 'shotgun' | 'explosion' | 'car' | 'police',
+  ): void {
+    this.combat.applyVehicleDamage(vehicleId, damage, attackerId, cause);
+  }
+
+  addCashForTest(playerId: string, amount: number): void {
+    const p = this.players.get(playerId);
+    if (p) p.cash += amount;
+  }
+
+  setWantedForTest(playerId: string, stars: number): void {
+    this.wanted.setStars(playerId, stars);
+  }
+
+  isVehicleAiControlledForTest(vehicleId: string): boolean {
+    return this.policeAI.isAiControlled(vehicleId);
+  }
+
+  requestVehicleSpawn(playerId: string, archetype: VehicleArchetypeId): ShopPurchaseResult {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, reason: 'invalid' };
+    return this.economy.requestVehicleSpawn(p, archetype, {
+      physics: this.physics,
+      vehicles: this.vehicles,
+      nowSec: this.tickCount * DT,
+      spawnVehicle: (arch, pos, yaw) => this.spawnVehicle(arch, pos, yaw),
+      removeVehicle: (id) => this.removeVehicle(id),
+    });
+  }
+
+  drainEvents(): SimEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
   tick(dt: number = DT): void {
     this.tickCount++;
+    this.combat.processExplosions();
     const sortedIds = Array.from(this.players.keys()).sort();
 
-    // 1. Handle interact (enter/exit vehicle) in deterministic sorted order
     for (const id of sortedIds) {
       const p = this.players.get(id)!;
       const interactDown = (p.input.buttons & InputButton.INTERACT) !== 0;
       const interactPressed = interactDown && !p.prevInteract;
       p.prevInteract = interactDown;
-
-      if (interactPressed) {
-        if (p.vehicleId !== null) {
-          this.tryExitVehicle(p);
-        } else {
-          this.tryEnterNearestVehicle(p);
-        }
+      if (p.dead || !interactPressed) continue;
+      if (p.vehicleId !== null) {
+        this.tryExitVehicle(p);
+      } else {
+        this.tryEnterNearestVehicle(p);
       }
     }
 
-    // 2. Step on-foot players
     for (const id of sortedIds) {
       const p = this.players.get(id)!;
-      if (p.vehicleId === null) {
+      if (!p.dead && p.vehicleId === null) {
         this.stepOnFootPlayer(p, dt);
       }
     }
 
-    // 3. Apply vehicle controls
+    for (const id of sortedIds) {
+      const p = this.players.get(id)!;
+      if (p.dead) continue;
+      const slot = clampWeaponSlot(p.input.weaponSlot);
+      if (slot !== p.weaponSlot) {
+        p.weaponSlot = slot;
+        if (p.inventory.ammo[slot] === 0 && p.inventory.reloadTimer <= 0) {
+          startReload(p.inventory, slot);
+        }
+      }
+      tickWeaponInventory(p.inventory, dt);
+      if ((p.input.buttons & InputButton.FIRE) !== 0) {
+        const res = tryFireWeapon(
+          p.inventory,
+          p.weaponSlot,
+          p.input.yaw,
+          p.input.pitch,
+          p.vehicleId !== null,
+          this.combatRng,
+        );
+        if (res.fired) this.combat.processGunfire(p, res.rays, res.weapon);
+      }
+    }
+
+    this.policeAI.prePhysics(dt);
+
     for (const veh of this.vehicles.values()) {
-      const driverId = veh.seats[0];
-      const driver = driverId ? this.players.get(driverId) : undefined;
-      const driveInput = driver
-        ? {
+      if (veh.burned) {
+        veh.speed = 0;
+        veh.drifting = false;
+        continue;
+      }
+      let driveInput = { throttle: 0, steer: 0, handbrake: false };
+      if (veh.aiControlled) {
+        driveInput = this.policeAI.getAiInput(veh.id) ?? {
+          throttle: 0,
+          steer: 0,
+          handbrake: true,
+        };
+      } else {
+        const driverId = veh.seats[0];
+        const driver = driverId ? this.players.get(driverId) : undefined;
+        if (driver && !driver.dead) {
+          driveInput = {
             throttle: driver.input.moveZ,
             steer: driver.input.moveX,
             handbrake: (driver.input.buttons & InputButton.HANDBRAKE) !== 0,
-          }
-        : { throttle: 0, steer: 0, handbrake: false };
-
+          };
+        }
+      }
       const res = applyArcadeVehicleControl(this.physics, veh.id, veh.archetype, driveInput, dt);
       veh.speed = res.speed;
+      veh.drifting = res.drifting;
     }
 
-    // 4. Step Rapier3D physics
     this.physics.step(dt);
 
-    // 5. Sync seated players to their vehicles
     for (const veh of this.vehicles.values()) {
       const tf = this.physics.getVehicleTransform(veh.id);
       veh.seats.forEach((occupantId, seatIdx) => {
@@ -217,6 +430,27 @@ export class HostSimulation {
         p.speed = veh.speed;
       });
     }
+
+    this.policeAI.postPhysics(dt);
+    this.combat.tick(dt);
+    this.combat.processExplosions();
+
+    const playerPositions = new Map<string, Vec3>();
+    for (const p of this.players.values()) playerPositions.set(p.id, p.pos);
+    const policePositions: Vec3[] = [];
+    for (const v of this.vehicles.values()) {
+      if (v.archetype === 'police' && v.aiControlled && !v.burned) {
+        policePositions.push(this.physics.getVehicleTransform(v.id).pos);
+      }
+    }
+    for (const o of this.policeAI.getOfficers()) {
+      if (!o.dead) policePositions.push(o.pos);
+    }
+    const { evadedPlayerIds } = this.wanted.tick(dt, playerPositions, policePositions);
+    for (const id of evadedPlayerIds) {
+      const p = this.players.get(id);
+      if (p) p.cash += EVASION_REWARD;
+    }
   }
 
   private tryEnterNearestVehicle(p: InternalPlayer): void {
@@ -224,6 +458,7 @@ export class HostSimulation {
     let bestDist = ENTER_VEHICLE_RADIUS;
 
     for (const veh of this.vehicles.values()) {
+      if (veh.burned) continue;
       if (veh.seats[0] !== null && veh.seats[1] !== null) continue;
       const tf = this.physics.getVehicleTransform(veh.id);
       const dist = Math.hypot(tf.pos.x - p.pos.x, tf.pos.z - p.pos.z);
@@ -234,6 +469,10 @@ export class HostSimulation {
     }
 
     if (!bestVeh) return;
+    if (bestVeh.archetype === 'police' && !bestVeh.policeTheftRecorded) {
+      bestVeh.policeTheftRecorded = true;
+      this.policeAI.onVehicleStolen(bestVeh.id, p.id);
+    }
     const seatIndex = bestVeh.seats[0] === null ? 0 : 1;
     bestVeh.seats[seatIndex] = p.id;
     p.vehicleId = bestVeh.id;
@@ -270,7 +509,6 @@ export class HostSimulation {
       }
     }
 
-    // Fallback: lift slightly above vehicle roof
     p.pos = { x: tf.pos.x, y: tf.pos.y + 2.2, z: tf.pos.z };
   }
 
@@ -296,7 +534,6 @@ export class HostSimulation {
     const vz = dirZ * moveSpeed;
     p.speed = Math.hypot(vx, vz);
 
-    // Horizontal movement with axis-separated building/bounds slide
     const r = PLAYER_SPEEDS.capsuleRadius;
     const nextX = p.pos.x + vx * dt;
     if (this.physics.isPointClearOfBuildings(nextX, p.pos.y, p.pos.z, r)) {
@@ -307,12 +544,10 @@ export class HostSimulation {
       p.pos.z = nextZ;
     }
 
-    // Clamp to world bounds
     const maxCoord = WORLD_HALF_EXTENT - r;
     p.pos.x = Math.max(-maxCoord, Math.min(maxCoord, p.pos.x));
     p.pos.z = Math.max(-maxCoord, Math.min(maxCoord, p.pos.z));
 
-    // Vertical jump & gravity
     if ((p.input.buttons & InputButton.JUMP) !== 0 && p.grounded) {
       p.velY = PLAYER_SPEEDS.jumpImpulse;
       p.grounded = false;
@@ -326,20 +561,78 @@ export class HostSimulation {
     }
   }
 
+  private findPlayerRespawnPoint(): { pos: Vec3; yaw: number } {
+    const spawns = this.city.playerSpawns;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const sp = spawns[Math.floor(this.respawnRng() * spawns.length) % spawns.length];
+      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+        continue;
+      }
+      let blocked = false;
+      for (const v of this.vehicles.values()) {
+        const tf = this.physics.getVehicleTransform(v.id);
+        if (Math.hypot(tf.pos.x - sp.x, tf.pos.z - sp.z) < 2.6) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      return { pos: { x: sp.x, y: 1.0, z: sp.z }, yaw: sp.yaw };
+    }
+    const fallback = spawns[0];
+    return { pos: { x: fallback.x, y: 1.0, z: fallback.z }, yaw: fallback.yaw };
+  }
+
+  private findVehicleRespawnPoint(): { pos: Vec3; yaw: number } {
+    const spawns = this.city.vehicleSpawns;
+    for (let i = 0; i < spawns.length; i++) {
+      const idx = (this.vehicleRespawnCursor + i) % spawns.length;
+      const sp = spawns[idx];
+      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, 2.0)) continue;
+      let blocked = false;
+      for (const v of this.vehicles.values()) {
+        const tf = this.physics.getVehicleTransform(v.id);
+        if (Math.hypot(tf.pos.x - sp.x, tf.pos.z - sp.z) < 5) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      this.vehicleRespawnCursor = (idx + 1) % spawns.length;
+      return { pos: { x: sp.x, y: sp.y, z: sp.z }, yaw: sp.yaw };
+    }
+    const node = this.city.roadNodes[this.vehicleRespawnCursor % this.city.roadNodes.length];
+    this.vehicleRespawnCursor++;
+    return { pos: { x: node.x, y: 0.9, z: node.z }, yaw: 0 };
+  }
+
+  private toPlayerState(p: InternalPlayer): PlayerState {
+    return {
+      id: p.id,
+      name: p.name,
+      pos: { ...p.pos },
+      yaw: p.yaw,
+      hp: p.hp,
+      vehicleId: p.vehicleId,
+      seatIndex: p.seatIndex,
+      speed: p.speed,
+      color: p.color,
+      weaponSlot: p.weaponSlot,
+      ammo: p.inventory.ammo[p.weaponSlot],
+      reloading: p.inventory.reloadTimer > 0,
+      dead: p.dead,
+      respawnTimer: p.respawnTimer,
+      cash: p.cash,
+      frags: p.frags,
+      deaths: p.deaths,
+      wantedStars: this.wanted.getStars(p.id),
+    };
+  }
+
   getSnapshot(serverTimeMs: number = Date.now()): WorldSnapshot {
     const players: PlayerState[] = [];
     for (const p of this.players.values()) {
-      players.push({
-        id: p.id,
-        name: p.name,
-        pos: { ...p.pos },
-        yaw: p.yaw,
-        hp: p.hp,
-        vehicleId: p.vehicleId,
-        seatIndex: p.seatIndex,
-        speed: p.speed,
-        color: p.color,
-      });
+      players.push(this.toPlayerState(p));
     }
 
     const vehicles: VehicleState[] = [];
@@ -353,14 +646,23 @@ export class HostSimulation {
         speed: v.speed,
         hp: v.hp,
         seats: [v.seats[0], v.seats[1]],
+        burned: v.burned,
+        respawnTimer: v.respawnTimer,
+        drifting: v.drifting,
       });
     }
+
+    const policeOfficers = this.policeAI.getOfficers().map((o) => ({
+      ...o,
+      pos: { ...o.pos },
+    }));
 
     return {
       tick: this.tickCount,
       serverTimeMs,
       players,
       vehicles,
+      policeOfficers,
     };
   }
 }

@@ -22,6 +22,7 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   readonly city: CityData;
   private vehicles = new Map<string, VehicleBodyHandle>();
+  private colliderToVehicle = new Map<number, string>();
 
   private constructor(city: CityData) {
     this.city = city;
@@ -113,13 +114,25 @@ export class PhysicsWorld {
       body,
     );
     this.vehicles.set(id, { id, archetype, body, collider });
+    this.colliderToVehicle.set(collider.handle, id);
   }
 
   removeVehicle(id: string): void {
     const handle = this.vehicles.get(id);
     if (!handle) return;
+    this.colliderToVehicle.delete(handle.collider.handle);
     this.world.removeRigidBody(handle.body);
     this.vehicles.delete(id);
+  }
+
+  getVehicleIdByCollider(colliderHandle: number): string | undefined {
+    return this.colliderToVehicle.get(colliderHandle);
+  }
+
+  applyVehicleImpulse(id: string, impulse: Vec3): void {
+    const handle = this.vehicles.get(id);
+    if (!handle) return;
+    handle.body.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
   }
 
   getVehicleHandle(id: string): VehicleBodyHandle | undefined {
