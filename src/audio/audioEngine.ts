@@ -307,6 +307,19 @@ export class AudioEngine {
     }
   }
 
+  playCrash(distance: number): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const att = clamp01(1 - distance / 80);
+    if (att <= 0.01) return;
+    try {
+      this.playNoise(ctx, 0.22, 'bandpass', 900, 300, 0.3 * att);
+      this.playTone(ctx, 'triangle', 180, 60, 0.18, 0.14 * att);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
   playCashChime(): void {
     const ctx = this.ready();
     if (!ctx) return;

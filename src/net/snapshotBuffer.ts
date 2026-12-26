@@ -116,6 +116,7 @@ export function interpolateSnapshots(a: WorldSnapshot, b: WorldSnapshot, t: numb
     pickups: b.pickups,
     missions: b.missions,
     timeOfDay,
+    knockedProps: b.knockedProps ?? a.knockedProps,
   };
 }
 

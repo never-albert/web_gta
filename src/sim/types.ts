@@ -17,6 +17,17 @@ export type WeaponId = 'pistol' | 'smg' | 'shotgun';
 
 export type DamageCause = WeaponId | 'explosion' | 'car' | 'police';
 
+export type WorldPropKind =
+  | 'lamp'
+  | 'traffic_light'
+  | 'palm'
+  | 'crane'
+  | 'umbrella'
+  | 'lifeguard_tower'
+  | 'oak'
+  | 'fountain'
+  | 'piling';
+
 export const InputButton = {
   SPRINT: 1 << 0,
   JUMP: 1 << 1,
@@ -113,6 +124,7 @@ export interface WorldSnapshot {
   pickups?: PickupState[];
   missions?: PlayerMissionState[];
   timeOfDay?: number;
+  knockedProps?: string[];
 }
 
 export interface GunshotEvent {
@@ -155,7 +167,20 @@ export interface PickupEvent {
   pos: Vec3;
 }
 
-export type SimEvent = GunshotEvent | ExplosionEvent | KillfeedEvent | MissionEvent | PickupEvent;
+export interface PropBreakEvent {
+  type: 'prop_break';
+  propId: string;
+  kind: WorldPropKind;
+  pos: Vec3;
+}
+
+export type SimEvent =
+  | GunshotEvent
+  | ExplosionEvent
+  | KillfeedEvent
+  | MissionEvent
+  | PickupEvent
+  | PropBreakEvent;
 
 export interface ShopRequest {
   archetype: VehicleArchetypeId;

@@ -15,6 +15,7 @@ import { MissionSystem } from './missionSystem';
 import { PhysicsWorld } from './physicsWorld';
 import { createPickupSpawns, PickupSystem } from './pickupSystem';
 import { PoliceAI } from './policeAI';
+import { PropSystem } from './propSystem';
 import { applyArcadeVehicleControl } from './vehiclePhysics';
 import { WantedSystem } from './wantedSystem';
 import {
@@ -89,6 +90,7 @@ export class HostSimulation {
   private readonly missions: MissionSystem;
   private readonly combat: CombatSystem;
   private readonly policeAI: PoliceAI;
+  private readonly props: PropSystem;
   private readonly combatRng: () => number;
   private readonly respawnRng: () => number;
   private events: SimEvent[] = [];
@@ -104,9 +106,10 @@ export class HostSimulation {
     this.combatRng = createPrng((city.seed ^ 0x51f15e) >>> 0);
     this.respawnRng = createPrng((city.seed ^ 0x9e3779b9) >>> 0);
     this.pickups = new PickupSystem(
-      createPickupSpawns(city, (x, y, z, r) => physics.isPointClearOfBuildings(x, y, z, r)),
+      createPickupSpawns(city, (x, y, z, r) => physics.isPointClearOfObstacles(x, y, z, r)),
     );
     this.missions = new MissionSystem(city);
+    this.props = new PropSystem(city);
     this.combat = new CombatSystem(this.createCombatContext());
     this.policeAI = new PoliceAI({
       city,
@@ -120,7 +123,7 @@ export class HostSimulation {
       },
       spawnPoliceCruiser: (pos, yaw) => this.spawnVehicle('police', pos, yaw, true),
       removeVehicle: (id) => this.removeVehicle(id),
-      isPointClear: (x, y, z, r) => this.physics.isPointClearOfBuildings(x, y, z, r),
+      isPointClear: (x, y, z, r) => this.physics.isPointClearOfObstacles(x, y, z, r),
     });
     this.spawnInitialVehicles();
   }
@@ -236,6 +239,10 @@ export class HostSimulation {
     return this.physics.isPointClearOfBuildings(x, y, z, radius);
   }
 
+  isPointClearOfObstacles(x: number, y: number, z: number, radius: number): boolean {
+    return this.physics.isPointClearOfObstacles(x, y, z, radius);
+  }
+
   addPlayer(id: string, name: string): PlayerState {
     const existing = this.players.get(id);
     if (existing) return this.toPlayerState(existing);
@@ -297,8 +304,16 @@ export class HostSimulation {
     if (p) p.pos = { ...pos };
   }
 
-  teleportVehicleForTest(id: string, pos: Vec3): void {
+  teleportVehicleForTest(id: string, pos: Vec3, yaw?: number): void {
     this.physics.setVehiclePosition(id, pos);
+    if (yaw !== undefined) {
+      this.physics.setVehicleRotation(id, {
+        x: 0,
+        y: Math.sin(yaw * 0.5),
+        z: 0,
+        w: Math.cos(yaw * 0.5),
+      });
+    }
   }
 
   damagePlayerForTest(
@@ -447,6 +462,9 @@ export class HostSimulation {
       });
     }
 
+    this.props.tick(this.vehicles, this.physics, (ev) => {
+      this.events.push(ev);
+    });
     this.policeAI.postPhysics(dt);
     this.combat.tick(dt);
     this.combat.processExplosions();
@@ -527,7 +545,7 @@ export class HostSimulation {
       const cx = tf.pos.x + worldOff.x;
       const cy = Math.max(1.0, tf.pos.y + worldOff.y);
       const cz = tf.pos.z + worldOff.z;
-      if (this.physics.isPointClearOfBuildings(cx, cy, cz, PLAYER_SPEEDS.capsuleRadius)) {
+      if (this.physics.isPointClearOfObstacles(cx, cy, cz, PLAYER_SPEEDS.capsuleRadius)) {
         p.pos = { x: cx, y: cy, z: cz };
         return;
       }
@@ -560,11 +578,11 @@ export class HostSimulation {
 
     const r = PLAYER_SPEEDS.capsuleRadius;
     const nextX = p.pos.x + vx * dt;
-    if (this.physics.isPointClearOfBuildings(nextX, p.pos.y, p.pos.z, r)) {
+    if (this.physics.isPointClearOfObstacles(nextX, p.pos.y, p.pos.z, r)) {
       p.pos.x = nextX;
     }
     const nextZ = p.pos.z + vz * dt;
-    if (this.physics.isPointClearOfBuildings(p.pos.x, p.pos.y, nextZ, r)) {
+    if (this.physics.isPointClearOfObstacles(p.pos.x, p.pos.y, nextZ, r)) {
       p.pos.z = nextZ;
     }
 
@@ -590,7 +608,7 @@ export class HostSimulation {
     const start = this.players.size % spawns.length;
     for (let i = 0; i < spawns.length; i++) {
       const sp = spawns[(start + i) % spawns.length];
-      if (!this.physics.isPointClearOfBuildings(sp.x, sp.y, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+      if (!this.physics.isPointClearOfObstacles(sp.x, sp.y, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
         continue;
       }
       let occupied = false;
@@ -618,7 +636,7 @@ export class HostSimulation {
     const spawns = this.city.playerSpawns;
     for (let attempt = 0; attempt < 8; attempt++) {
       const sp = spawns[Math.floor(this.respawnRng() * spawns.length) % spawns.length];
-      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+      if (!this.physics.isPointClearOfObstacles(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
         continue;
       }
       let blocked = false;
@@ -633,7 +651,7 @@ export class HostSimulation {
       return { pos: { x: sp.x, y: 1.0, z: sp.z }, yaw: sp.yaw };
     }
     for (const sp of spawns) {
-      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+      if (!this.physics.isPointClearOfObstacles(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
         continue;
       }
       let blocked = false;
@@ -655,7 +673,7 @@ export class HostSimulation {
     for (let i = 0; i < spawns.length; i++) {
       const idx = (this.vehicleRespawnCursor + i) % spawns.length;
       const sp = spawns[idx];
-      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, 2.0)) continue;
+      if (!this.physics.isPointClearOfObstacles(sp.x, 1.0, sp.z, 2.0)) continue;
       let blocked = false;
       for (const v of this.vehicles.values()) {
         const tf = this.physics.getVehicleTransform(v.id);
@@ -744,6 +762,7 @@ export class HostSimulation {
       pickups,
       missions,
       timeOfDay: this.timeOfDay,
+      knockedProps: this.props.getKnockedIds(),
     };
   }
 }

@@ -26,7 +26,13 @@ describe('SnapshotBuffer M4 fields', () => {
       ],
       timeOfDay: 0.2,
     };
-    const next: WorldSnapshot = { ...base, tick: 2, serverTimeMs: 1100, timeOfDay: 0.21 };
+    const next: WorldSnapshot = {
+      ...base,
+      tick: 2,
+      serverTimeMs: 1100,
+      timeOfDay: 0.21,
+      knockedProps: ['street_0_lamp'],
+    };
     buf.push(base, 1000);
     buf.push(next, 1100);
     const sampled = buf.sample(1150)!;
@@ -34,6 +40,7 @@ describe('SnapshotBuffer M4 fields', () => {
     expect(sampled.missions).toHaveLength(1);
     expect(sampled.missions![0].title).toBe('Courier Run');
     expect(sampled.timeOfDay).toBeCloseTo(0.205, 5);
+    expect(sampled.knockedProps).toEqual(['street_0_lamp']);
   });
 
   it('snaps instead of sliding when a player respawns or teleports', () => {

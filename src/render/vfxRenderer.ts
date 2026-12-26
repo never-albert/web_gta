@@ -161,6 +161,37 @@ export class VfxRenderer {
     });
   }
 
+  spawnDust(pos: Vec3): void {
+    for (let i = 0; i < 5; i++) {
+      if (this.smoke.length >= MAX_SMOKE_PUFFS) return;
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xcbd5e1,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.smokeGeo, material);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.8,
+        pos.y + 0.2 + Math.random() * 0.4,
+        pos.z + (Math.random() - 0.5) * 0.8,
+      );
+      mesh.scale.setScalar(0.5 + Math.random() * 0.4);
+      this.scene.add(mesh);
+      this.smoke.push({
+        mesh,
+        material,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 2.2,
+          0.8 + Math.random() * 0.8,
+          (Math.random() - 0.5) * 2.2,
+        ),
+        ttl: 0.7,
+        maxTtl: 0.7,
+      });
+    }
+  }
+
   update(snapshot: WorldSnapshot, dt: number): void {
     if (this.checkpointGroup && this.checkpointGroup.visible) {
       this.checkpointTime += dt;

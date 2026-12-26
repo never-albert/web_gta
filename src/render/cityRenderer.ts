@@ -7,6 +7,14 @@ import {
   WORLD_HALF_EXTENT,
 } from '../sim/constants';
 import type { BuildingDef, CityData } from '../world/cityGenerator';
+import { collectWorldProps } from '../world/props';
+
+interface PropMeshEntry {
+  root: THREE.Group;
+  knocked: boolean;
+  fallProgress: number;
+  fallAxis: THREE.Vector3;
+}
 
 function createSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -229,6 +237,8 @@ export class CityScene {
   private lampGlowMat: THREE.MeshBasicMaterial | null = null;
   private skyscraperMats: THREE.MeshStandardMaterial[] = [];
   private lastTimeOfDay = -1;
+  private propMeshes = new Map<string, PropMeshEntry>();
+  private propsSynced = false;
 
   constructor(container: HTMLElement, city: CityData) {
     this.container = container;
@@ -255,7 +265,7 @@ export class CityScene {
     this.buildBuildings(city);
     this.buildParks(city);
     this.buildRamps(city);
-    this.buildStreetProps(city);
+    this.buildWorldProps(city);
   }
 
   private setupSkyAndLights(): void {
@@ -566,18 +576,6 @@ export class CityScene {
     this.scene.add(pierDeck);
     this.disposables.push(pierDeckGeo);
 
-    // Pier pilings
-    const pilingGeo = new THREE.CylinderGeometry(0.35, 0.35, 3.2, 6);
-    const pilingMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
-    this.disposables.push(pilingGeo, pilingMat);
-    for (let px = WORLD_HALF_EXTENT - 4; px <= WORLD_HALF_EXTENT + 56; px += 10) {
-      for (const pz of [-5.2, 5.2]) {
-        const pile = new THREE.Mesh(pilingGeo, pilingMat);
-        pile.position.set(px, 0.8, b.pierZ + pz);
-        this.scene.add(pile);
-      }
-    }
-
     // Ferris Wheel at the end of the pier
     const wheelGroup = new THREE.Group();
     wheelGroup.position.set(WORLD_HALF_EXTENT + 52, 16, b.pierZ);
@@ -613,97 +611,6 @@ export class CityScene {
     }
     this.disposables.push(legGeo);
 
-    // Beach palms
-    for (const p of b.palms) {
-      this.addPalmTree(p.x, p.z, p.scale, p.yaw);
-    }
-
-    // Beach umbrellas
-    const poleGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.4, 5);
-    const poleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-    const canopyGeo = new THREE.ConeGeometry(1.7, 0.7, 7);
-    this.disposables.push(poleGeo, poleMat, canopyGeo);
-    for (const u of b.umbrellas) {
-      const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.set(u.x, 1.2, u.z);
-      this.scene.add(pole);
-
-      const canopyMat = new THREE.MeshLambertMaterial({ color: u.color, flatShading: true });
-      const canopy = new THREE.Mesh(canopyGeo, canopyMat);
-      canopy.position.set(u.x, 2.45, u.z);
-      canopy.castShadow = true;
-      this.scene.add(canopy);
-      this.disposables.push(canopyMat);
-    }
-
-    // Lifeguard towers
-    const towerMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
-    const roofMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
-    const stiltGeo = new THREE.BoxGeometry(0.25, 2.6, 0.25);
-    const cabinGeo = new THREE.BoxGeometry(2.8, 2.2, 2.8);
-    const tRoofGeo = new THREE.ConeGeometry(2.3, 1.0, 4);
-    this.disposables.push(towerMat, roofMat, stiltGeo, cabinGeo, tRoofGeo);
-    for (const t of b.lifeguardTowers) {
-      for (const sx of [-1.1, 1.1]) {
-        for (const sz of [-1.1, 1.1]) {
-          const stilt = new THREE.Mesh(stiltGeo, pilingMat);
-          stilt.position.set(t.x + sx, 1.3, t.z + sz);
-          this.scene.add(stilt);
-        }
-      }
-      const cabin = new THREE.Mesh(cabinGeo, towerMat);
-      cabin.position.set(t.x, 3.6, t.z);
-      cabin.castShadow = true;
-      this.scene.add(cabin);
-      const roof = new THREE.Mesh(tRoofGeo, roofMat);
-      roof.position.set(t.x, 5.2, t.z);
-      roof.rotation.y = Math.PI / 4;
-      this.scene.add(roof);
-    }
-  }
-
-  private addPalmTree(x: number, z: number, scale: number, yaw: number): void {
-    const group = new THREE.Group();
-    group.position.set(x, 0.15, z);
-    group.rotation.y = yaw;
-    group.scale.setScalar(scale);
-
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x8b5a2b, flatShading: true });
-    const leafMat = new THREE.MeshLambertMaterial({ color: 0x16a34a, flatShading: true });
-    this.disposables.push(trunkMat, leafMat);
-
-    // Slightly curved segmented trunk
-    let curY = 0;
-    let curX = 0;
-    for (let i = 0; i < 4; i++) {
-      const segGeo = new THREE.CylinderGeometry(0.28 - i * 0.04, 0.34 - i * 0.04, 1.8, 6);
-      const seg = new THREE.Mesh(segGeo, trunkMat);
-      seg.position.set(curX, curY + 0.9, 0);
-      seg.rotation.z = -0.07 * (i + 1);
-      seg.castShadow = true;
-      group.add(seg);
-      this.disposables.push(segGeo);
-      curY += 1.72;
-      curX += 0.18 * (i + 1);
-    }
-
-    // 6 arched palm fronds
-    const frondGeo = new THREE.BoxGeometry(0.65, 0.12, 3.1);
-    this.disposables.push(frondGeo);
-    for (let f = 0; f < 6; f++) {
-      const a = (f / 6) * Math.PI * 2;
-      const frondPivot = new THREE.Group();
-      frondPivot.position.set(curX, curY + 0.1, 0);
-      frondPivot.rotation.y = a;
-      const frond = new THREE.Mesh(frondGeo, leafMat);
-      frond.position.set(0, -0.15, 1.45);
-      frond.rotation.x = 0.28;
-      frond.castShadow = true;
-      frondPivot.add(frond);
-      group.add(frondPivot);
-    }
-
-    this.scene.add(group);
   }
 
   private buildBuildings(city: CityData): void {
@@ -948,11 +855,7 @@ export class CityScene {
     const pathMat = new THREE.MeshLambertMaterial({ color: 0xd6d3d1 });
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.2 });
     const stoneMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 2.6, 6);
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-    const oakCrownGeo = new THREE.DodecahedronGeometry(2.3, 0);
-    const oakCrownMat = new THREE.MeshLambertMaterial({ color: 0x15803d, flatShading: true });
-    this.disposables.push(grassMat, pathMat, waterMat, stoneMat, trunkGeo, trunkMat, oakCrownGeo, oakCrownMat);
+    this.disposables.push(grassMat, pathMat, waterMat, stoneMat);
 
     for (const park of city.parks) {
       const pGeo = new THREE.BoxGeometry(park.size, 0.26, park.size);
@@ -983,24 +886,6 @@ export class CityScene {
         this.scene.add(rim, pond, spire);
         this.disposables.push(rimGeo, pondGeo, spireGeo);
       }
-
-      for (const t of park.trees) {
-        if (t.kind === 'palm') {
-          this.addPalmTree(t.x, t.z, t.scale, t.x + t.z);
-        } else {
-          const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-          trunk.position.set(t.x, 1.3 * t.scale, t.z);
-          trunk.scale.setScalar(t.scale);
-          trunk.castShadow = true;
-          this.scene.add(trunk);
-
-          const crown = new THREE.Mesh(oakCrownGeo, oakCrownMat);
-          crown.position.set(t.x, 3.4 * t.scale, t.z);
-          crown.scale.setScalar(t.scale);
-          crown.castShadow = true;
-          this.scene.add(crown);
-        }
-      }
     }
   }
 
@@ -1024,38 +909,130 @@ export class CityScene {
     }
   }
 
-  private buildStreetProps(city: CityData): void {
+  private buildWorldProps(city: CityData): void {
     const metalMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     this.lampGlowMat = lampGlowMat;
     const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const craneMat = new THREE.MeshLambertMaterial({ color: 0xeab308 });
-    this.disposables.push(metalMat, lampGlowMat, redMat, greenMat, craneMat);
 
     const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 6.2, 6);
     const armGeo = new THREE.BoxGeometry(0.16, 0.16, 1.8);
     const bulbGeo = new THREE.BoxGeometry(0.45, 0.16, 0.65);
     const signalBoxGeo = new THREE.BoxGeometry(0.45, 1.2, 0.35);
     const dotGeo = new THREE.BoxGeometry(0.22, 0.22, 0.4);
-    this.disposables.push(poleGeo, armGeo, bulbGeo, signalBoxGeo, dotGeo);
 
-    for (const prop of city.props) {
+    const palmTrunkGeos: THREE.CylinderGeometry[] = [];
+    for (let i = 0; i < 4; i++) {
+      palmTrunkGeos.push(new THREE.CylinderGeometry(0.28 - i * 0.04, 0.34 - i * 0.04, 1.8, 6));
+    }
+    const palmFrondGeo = new THREE.BoxGeometry(0.65, 0.12, 3.1);
+    const palmTrunkMat = new THREE.MeshLambertMaterial({ color: 0x8b5a2b, flatShading: true });
+    const palmLeafMat = new THREE.MeshLambertMaterial({ color: 0x16a34a, flatShading: true });
+
+    const umbrellaPoleGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.4, 5);
+    const umbrellaPoleMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    const umbrellaCanopyGeo = new THREE.ConeGeometry(1.7, 0.7, 7);
+    const umbrellaCanopyMats = new Map<number, THREE.MeshLambertMaterial>();
+
+    const towerMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
+    const towerRoofMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
+    const towerStiltGeo = new THREE.BoxGeometry(0.25, 2.6, 0.25);
+    const towerCabinGeo = new THREE.BoxGeometry(2.8, 2.2, 2.8);
+    const towerRoofGeo = new THREE.ConeGeometry(2.3, 1.0, 4);
+    const towerStiltMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+
+    const oakTrunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 2.6, 6);
+    const oakTrunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+    const oakCrownGeo = new THREE.DodecahedronGeometry(2.3, 0);
+    const oakCrownMat = new THREE.MeshLambertMaterial({ color: 0x15803d, flatShading: true });
+
+    const craneMastGeo = new THREE.BoxGeometry(1.8, 28, 1.8);
+    const craneJibGeo = new THREE.BoxGeometry(24, 1.4, 1.4);
+    const craneCounterGeo = new THREE.BoxGeometry(3.2, 2.2, 2.2);
+
+    const pilingGeo = new THREE.CylinderGeometry(0.35, 0.35, 3.2, 6);
+    const pilingMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+
+    this.disposables.push(
+      metalMat,
+      lampGlowMat,
+      redMat,
+      greenMat,
+      craneMat,
+      poleGeo,
+      armGeo,
+      bulbGeo,
+      signalBoxGeo,
+      dotGeo,
+      palmFrondGeo,
+      palmTrunkMat,
+      palmLeafMat,
+      umbrellaPoleGeo,
+      umbrellaPoleMat,
+      umbrellaCanopyGeo,
+      towerMat,
+      towerRoofMat,
+      towerStiltGeo,
+      towerCabinGeo,
+      towerRoofGeo,
+      towerStiltMat,
+      oakTrunkGeo,
+      oakTrunkMat,
+      oakCrownGeo,
+      oakCrownMat,
+      craneMastGeo,
+      craneJibGeo,
+      craneCounterGeo,
+      pilingGeo,
+      pilingMat,
+      ...palmTrunkGeos,
+    );
+
+    const addPalm = (inner: THREE.Group): void => {
+      let curY = 0;
+      let curX = 0;
+      for (let i = 0; i < 4; i++) {
+        const seg = new THREE.Mesh(palmTrunkGeos[i], palmTrunkMat);
+        seg.position.set(curX, curY + 0.9, 0);
+        seg.rotation.z = -0.07 * (i + 1);
+        seg.castShadow = true;
+        inner.add(seg);
+        curY += 1.72;
+        curX += 0.18 * (i + 1);
+      }
+      for (let f = 0; f < 6; f++) {
+        const a = (f / 6) * Math.PI * 2;
+        const frondPivot = new THREE.Group();
+        frondPivot.position.set(curX, curY + 0.1, 0);
+        frondPivot.rotation.y = a;
+        const frond = new THREE.Mesh(palmFrondGeo, palmLeafMat);
+        frond.position.set(0, -0.15, 1.45);
+        frond.rotation.x = 0.28;
+        frond.castShadow = true;
+        frondPivot.add(frond);
+        inner.add(frondPivot);
+      }
+    };
+
+    for (const prop of collectWorldProps(city)) {
+      if (prop.kind === 'fountain') continue;
+      const root = new THREE.Group();
+      root.position.set(prop.x, 0, prop.z);
+      const inner = new THREE.Group();
+      root.add(inner);
+
       if (prop.kind === 'lamp') {
-        const g = new THREE.Group();
-        g.position.set(prop.x, 0, prop.z);
         const pole = new THREE.Mesh(poleGeo, metalMat);
         pole.position.y = 3.1;
         const arm = new THREE.Mesh(armGeo, metalMat);
         arm.position.set(0, 6.1, -0.8);
         const bulb = new THREE.Mesh(bulbGeo, lampGlowMat);
         bulb.position.set(0, 6.0, -1.5);
-        g.add(pole, arm, bulb);
-        this.scene.add(g);
+        inner.add(pole, arm, bulb);
       } else if (prop.kind === 'traffic_light') {
-        const g = new THREE.Group();
-        g.position.set(prop.x, 0, prop.z);
-        g.rotation.y = prop.yaw;
+        inner.rotation.y = prop.yaw;
         const pole = new THREE.Mesh(poleGeo, metalMat);
         pole.position.y = 3.1;
         const box = new THREE.Mesh(signalBoxGeo, metalMat);
@@ -1064,25 +1041,106 @@ export class CityScene {
         rDot.position.set(0, 5.7, 0.42);
         const gDot = new THREE.Mesh(dotGeo, greenMat);
         gDot.position.set(0, 5.1, 0.42);
-        g.add(pole, box, rDot, gDot);
-        this.scene.add(g);
+        inner.add(pole, box, rDot, gDot);
       } else if (prop.kind === 'palm') {
-        this.addPalmTree(prop.x, prop.z, 0.95, prop.yaw);
+        inner.rotation.y = prop.yaw;
+        inner.scale.setScalar(prop.scale);
+        inner.position.y = 0.15;
+        addPalm(inner);
+      } else if (prop.kind === 'umbrella') {
+        const pole = new THREE.Mesh(umbrellaPoleGeo, umbrellaPoleMat);
+        pole.position.y = 1.2;
+        const color = prop.color ?? 0xef4444;
+        let canopyMat = umbrellaCanopyMats.get(color);
+        if (!canopyMat) {
+          canopyMat = new THREE.MeshLambertMaterial({ color, flatShading: true });
+          umbrellaCanopyMats.set(color, canopyMat);
+          this.disposables.push(canopyMat);
+        }
+        const canopy = new THREE.Mesh(umbrellaCanopyGeo, canopyMat);
+        canopy.position.y = 2.45;
+        canopy.castShadow = true;
+        inner.add(pole, canopy);
+      } else if (prop.kind === 'lifeguard_tower') {
+        for (const sx of [-1.1, 1.1]) {
+          for (const sz of [-1.1, 1.1]) {
+            const stilt = new THREE.Mesh(towerStiltGeo, towerStiltMat);
+            stilt.position.set(sx, 1.3, sz);
+            inner.add(stilt);
+          }
+        }
+        const cabin = new THREE.Mesh(towerCabinGeo, towerMat);
+        cabin.position.y = 3.6;
+        cabin.castShadow = true;
+        const roof = new THREE.Mesh(towerRoofGeo, towerRoofMat);
+        roof.position.y = 5.2;
+        roof.rotation.y = Math.PI / 4;
+        inner.add(cabin, roof);
+      } else if (prop.kind === 'oak') {
+        inner.scale.setScalar(prop.scale);
+        const trunk = new THREE.Mesh(oakTrunkGeo, oakTrunkMat);
+        trunk.position.y = 1.3;
+        trunk.castShadow = true;
+        const crown = new THREE.Mesh(oakCrownGeo, oakCrownMat);
+        crown.position.y = 3.4;
+        crown.castShadow = true;
+        inner.add(trunk, crown);
       } else if (prop.kind === 'crane') {
-        const g = new THREE.Group();
-        g.position.set(prop.x, 0, prop.z);
-        g.rotation.y = prop.yaw;
-        const mast = new THREE.Mesh(new THREE.BoxGeometry(1.8, 28, 1.8), craneMat);
+        inner.rotation.y = prop.yaw;
+        const mast = new THREE.Mesh(craneMastGeo, craneMat);
         mast.position.y = 14;
         mast.castShadow = true;
-        const jib = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 1.4), craneMat);
+        const jib = new THREE.Mesh(craneJibGeo, craneMat);
         jib.position.set(6, 27.5, 0);
         jib.castShadow = true;
-        const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.2), metalMat);
+        const counter = new THREE.Mesh(craneCounterGeo, metalMat);
         counter.position.set(-5.5, 27.5, 0);
-        g.add(mast, jib, counter);
-        this.scene.add(g);
+        inner.add(mast, jib, counter);
+      } else if (prop.kind === 'piling') {
+        const pile = new THREE.Mesh(pilingGeo, pilingMat);
+        pile.position.y = 0.8;
+        inner.add(pile);
       }
+
+      this.scene.add(root);
+      this.propMeshes.set(prop.id, {
+        root,
+        knocked: false,
+        fallProgress: 0,
+        fallAxis: new THREE.Vector3(1, 0, 0),
+      });
+    }
+  }
+
+  updateProps(knockedIds: readonly string[], dt: number): void {
+    const instant = !this.propsSynced;
+    this.propsSynced = true;
+    if (knockedIds.length > 0) {
+      const set = new Set(knockedIds);
+      for (const [id, entry] of this.propMeshes) {
+        if (entry.knocked || !set.has(id)) continue;
+        entry.knocked = true;
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < id.length; i++) {
+          hash ^= id.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193);
+        }
+        const angle = (((hash >>> 0) % 1000) / 1000) * Math.PI * 2;
+        entry.fallAxis.set(Math.sin(angle), 0, -Math.cos(angle)).normalize();
+        if (instant) {
+          entry.fallProgress = 1;
+          entry.root.quaternion.setFromAxisAngle(entry.fallAxis, Math.PI / 2 - 0.12);
+          entry.root.position.y = 0.2;
+        }
+      }
+    }
+    for (const entry of this.propMeshes.values()) {
+      if (!entry.knocked || entry.fallProgress >= 1) continue;
+      entry.fallProgress = Math.min(1, entry.fallProgress + Math.max(0, dt) * 3.2);
+      const eased = 1 - Math.pow(1 - entry.fallProgress, 3);
+      const angle = eased * (Math.PI / 2 - 0.12);
+      entry.root.quaternion.setFromAxisAngle(entry.fallAxis, angle);
+      entry.root.position.y = 0.2 * eased;
     }
   }
 
@@ -1104,6 +1162,7 @@ export class CityScene {
 
   dispose(): void {
     for (const d of this.disposables) d.dispose();
+    this.propMeshes.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

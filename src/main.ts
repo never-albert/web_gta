@@ -146,6 +146,9 @@ async function startSessionInner(req: LobbyStartRequest): Promise<void> {
       }
     } else if (ev.type === 'pickup') {
       if (ev.playerId === session.localPlayerId) audio.playPickup();
+    } else if (ev.type === 'prop_break') {
+      vfx.spawnDust(ev.pos);
+      audio.playCrash(dist3(localPos, ev.pos));
     }
   };
   session.onEvent(handleEvent);
@@ -188,6 +191,7 @@ async function startSessionInner(req: LobbyStartRequest): Promise<void> {
       hud.update(snap, session.localPlayerId);
       minimap.update(snap, session.localPlayerId);
       cityScene.setTimeOfDay(snap.timeOfDay ?? 0.16);
+      cityScene.updateProps(snap.knockedProps ?? [], dt);
       const localMission = (snap.missions ?? []).find(
         (m) => m.playerId === session.localPlayerId,
       );

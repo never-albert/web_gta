@@ -86,6 +86,7 @@ export class EconomySystem {
       const x = player.pos.x + off.x;
       const z = player.pos.z + off.z;
       if (!ctx.physics.isPointClearOfBuildings(x, 1.0, z, 2.5)) continue;
+      if (!ctx.physics.isPointClearOfProps(x, 1.0, z, 2.2)) continue;
       let overlaps = false;
       for (const v of ctx.vehicles.values()) {
         const tf = ctx.physics.getVehicleTransform(v.id);

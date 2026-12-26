@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { WORLD_HALF_EXTENT } from './constants';
 import type { Quat, Vec3, VehicleArchetypeId } from './types';
 import type { CityData } from '../world/cityGenerator';
+import { collectWorldProps, isPointClearOfProps, type WorldPropDef } from '../world/props';
 
 let rapierReady: Promise<void> | null = null;
 function ensureRapier(): Promise<void> {
@@ -23,9 +24,12 @@ export class PhysicsWorld {
   readonly city: CityData;
   private vehicles = new Map<string, VehicleBodyHandle>();
   private colliderToVehicle = new Map<number, string>();
+  private readonly props: WorldPropDef[];
+  private readonly knockedProps = new Set<string>();
 
   private constructor(city: CityData) {
     this.city = city;
+    this.props = collectWorldProps(city);
     this.world = new RAPIER.World({ x: 0, y: -20, z: 0 });
     this.buildStaticCity();
   }
@@ -95,6 +99,38 @@ export class PhysicsWorld {
       const body = this.world.createRigidBody(bodyDesc);
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(r.width / 2, 0.25, halfLen), body);
     }
+
+    // Solid props (trees, fountains, towers, cranes) block vehicles and bullets
+    for (const prop of this.props) {
+      if (!prop.solid) continue;
+      if (prop.kind === 'fountain') {
+        const body = this.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(prop.x, 0.6, prop.z),
+        );
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(0.6, prop.radius), body);
+      } else if (prop.kind === 'lifeguard_tower') {
+        const body = this.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(prop.x, 2.8, prop.z),
+        );
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(1.5, 2.8, 1.5), body);
+      } else if (prop.kind === 'crane') {
+        const body = this.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(prop.x, 14, prop.z),
+        );
+        this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.9, 14, 0.9), body);
+      } else if (prop.kind === 'oak') {
+        const halfH = 2.5 * prop.scale;
+        const body = this.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(prop.x, halfH, prop.z),
+        );
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(halfH, prop.radius), body);
+      } else if (prop.kind === 'piling') {
+        const body = this.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(prop.x, 0.8, prop.z),
+        );
+        this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.6, prop.radius), body);
+      }
+    }
   }
 
   addVehicle(id: string, archetype: VehicleArchetypeId, pos: Vec3, yaw: number): void {
@@ -133,6 +169,13 @@ export class PhysicsWorld {
     const handle = this.vehicles.get(id);
     if (!handle) return;
     handle.body.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
+  }
+
+  dampVehicleVelocity(id: string, factor: number): void {
+    const handle = this.vehicles.get(id);
+    if (!handle) return;
+    const v = handle.body.linvel();
+    handle.body.setLinvel({ x: v.x * factor, y: v.y, z: v.z * factor }, true);
   }
 
   getVehicleHandle(id: string): VehicleBodyHandle | undefined {
@@ -213,6 +256,19 @@ export class PhysicsWorld {
       }
     }
     return true;
+  }
+
+  markPropKnocked(id: string): void {
+    this.knockedProps.add(id);
+  }
+
+  isPointClearOfObstacles(x: number, y: number, z: number, radius: number): boolean {
+    if (!this.isPointClearOfBuildings(x, y, z, radius)) return false;
+    return isPointClearOfProps(this.props, x, y, z, radius, false, this.knockedProps);
+  }
+
+  isPointClearOfProps(x: number, y: number, z: number, radius: number): boolean {
+    return isPointClearOfProps(this.props, x, y, z, radius, false, this.knockedProps);
   }
 
   step(dt: number): void {
