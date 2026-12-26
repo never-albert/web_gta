@@ -47,8 +47,14 @@ function rayIntersectsBox2D(
   return tMin;
 }
 
+const TARGET_FOLLOW_RATE = 24;
+const DIST_PULL_IN_RATE = 22;
+const DIST_EASE_OUT_RATE = 7;
+const TELEPORT_DISTANCE = 12;
+
 export class CameraController {
-  private currentPos = new THREE.Vector3(0, 6, 10);
+  private currentTarget = new THREE.Vector3(0, 1.35, 0);
+  private currentDist = 5.4;
   private initialized = false;
 
   update(
@@ -65,7 +71,29 @@ export class CameraController {
 
     const driving = player.vehicleId !== null;
     const baseDist = driving ? 8.2 : 5.4;
-    const targetY = player.pos.y + (driving ? 1.4 : 1.35);
+    const targetOffsetY = driving ? 1.4 : 1.35;
+    const rawX = player.pos.x;
+    const rawY = player.pos.y + targetOffsetY;
+    const rawZ = player.pos.z;
+
+    if (!this.initialized) {
+      this.currentTarget.set(rawX, rawY, rawZ);
+      this.currentDist = baseDist;
+      this.initialized = true;
+    } else {
+      const jumped =
+        Math.hypot(rawX - this.currentTarget.x, rawZ - this.currentTarget.z) > TELEPORT_DISTANCE ||
+        Math.abs(rawY - this.currentTarget.y) > 6;
+      if (jumped) {
+        this.currentTarget.set(rawX, rawY, rawZ);
+        this.currentDist = baseDist;
+      } else {
+        const smooth = 1 - Math.exp(-TARGET_FOLLOW_RATE * Math.max(0, dt));
+        this.currentTarget.x += (rawX - this.currentTarget.x) * smooth;
+        this.currentTarget.y += (rawY - this.currentTarget.y) * smooth;
+        this.currentTarget.z += (rawZ - this.currentTarget.z) * smooth;
+      }
+    }
 
     const cosPitch = Math.cos(pitch);
     const sinPitch = Math.sin(pitch);
@@ -74,11 +102,11 @@ export class CameraController {
     const dirZ = Math.cos(yaw) * cosPitch;
 
     let clampedDist = baseDist;
-    const probeY = Math.max(0.8, targetY + dirY * baseDist * 0.5);
+    const probeY = Math.max(0.8, this.currentTarget.y + dirY * baseDist * 0.5);
     for (const b of city.buildings) {
       const hit = rayIntersectsBox2D(
-        player.pos.x,
-        player.pos.z,
+        this.currentTarget.x,
+        this.currentTarget.z,
         dirX,
         dirZ,
         clampedDist,
@@ -90,19 +118,15 @@ export class CameraController {
       }
     }
 
-    const desiredX = player.pos.x + dirX * clampedDist;
-    const desiredY = Math.max(0.6, targetY + dirY * clampedDist);
-    const desiredZ = player.pos.z + dirZ * clampedDist;
+    const distRate = clampedDist < this.currentDist ? DIST_PULL_IN_RATE : DIST_EASE_OUT_RATE;
+    const distSmooth = 1 - Math.exp(-distRate * Math.max(0, dt));
+    this.currentDist += (clampedDist - this.currentDist) * distSmooth;
 
-    if (!this.initialized) {
-      this.currentPos.set(desiredX, desiredY, desiredZ);
-      this.initialized = true;
-    } else {
-      const smooth = 1 - Math.exp(-16 * dt);
-      this.currentPos.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), smooth);
-    }
+    const camX = this.currentTarget.x + dirX * this.currentDist;
+    const camY = Math.max(0.6, this.currentTarget.y + dirY * this.currentDist);
+    const camZ = this.currentTarget.z + dirZ * this.currentDist;
 
-    camera.position.copy(this.currentPos);
-    camera.lookAt(player.pos.x, targetY, player.pos.z);
+    camera.position.set(camX, camY, camZ);
+    camera.lookAt(this.currentTarget.x, this.currentTarget.y, this.currentTarget.z);
   }
 }
