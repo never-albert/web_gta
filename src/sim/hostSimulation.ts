@@ -1,15 +1,19 @@
 import {
+  DAY_LENGTH_S,
   DT,
   ENTER_VEHICLE_RADIUS,
   EVASION_REWARD,
   PLAYER_SPEEDS,
   STARTING_CASH,
+  START_TIME_OF_DAY,
   VEHICLE_ARCHETYPES,
   WORLD_HALF_EXTENT,
 } from './constants';
 import { CombatSystem, type CombatContext } from './combatSystem';
 import { EconomySystem, type ShopPurchaseResult } from './economySystem';
+import { MissionSystem } from './missionSystem';
 import { PhysicsWorld } from './physicsWorld';
+import { createPickupSpawns, PickupSystem } from './pickupSystem';
 import { PoliceAI } from './policeAI';
 import { applyArcadeVehicleControl } from './vehiclePhysics';
 import { WantedSystem } from './wantedSystem';
@@ -81,11 +85,14 @@ export class HostSimulation {
   private readonly vehicles = new Map<string, InternalVehicle>();
   private readonly wanted = new WantedSystem();
   private readonly economy = new EconomySystem();
+  private readonly pickups: PickupSystem;
+  private readonly missions: MissionSystem;
   private readonly combat: CombatSystem;
   private readonly policeAI: PoliceAI;
   private readonly combatRng: () => number;
   private readonly respawnRng: () => number;
   private events: SimEvent[] = [];
+  private timeOfDay = START_TIME_OF_DAY;
   private tickCount = 0;
   private nextColorIndex = 0;
   private nextVehicleSeq = 0;
@@ -96,6 +103,10 @@ export class HostSimulation {
     this.physics = physics;
     this.combatRng = createPrng((city.seed ^ 0x51f15e) >>> 0);
     this.respawnRng = createPrng((city.seed ^ 0x9e3779b9) >>> 0);
+    this.pickups = new PickupSystem(
+      createPickupSpawns(city, (x, y, z, r) => physics.isPointClearOfBuildings(x, y, z, r)),
+    );
+    this.missions = new MissionSystem(city);
     this.combat = new CombatSystem(this.createCombatContext());
     this.policeAI = new PoliceAI({
       city,
@@ -152,6 +163,7 @@ export class HostSimulation {
       },
       respawnPlayer: (p) => {
         const ip = p as InternalPlayer;
+        ip.armor = 0;
         ip.inventory = createWeaponInventory();
         ip.weaponSlot = clampWeaponSlot(ip.input.weaponSlot);
         ip.prevInteract = (ip.input.buttons & InputButton.INTERACT) !== 0;
@@ -246,6 +258,7 @@ export class HostSimulation {
       cash: STARTING_CASH,
       frags: 0,
       deaths: 0,
+      armor: 0,
       velY: 0,
       grounded: true,
       color,
@@ -255,6 +268,7 @@ export class HostSimulation {
       weaponSlot: 0,
     };
     this.players.set(id, player);
+    this.missions.ensurePlayer(id, player.pos);
     return this.toPlayerState(player);
   }
 
@@ -268,6 +282,7 @@ export class HostSimulation {
       }
     }
     this.wanted.resetWanted(id);
+    this.missions.removePlayer(id);
     this.players.delete(id);
   }
 
@@ -451,6 +466,14 @@ export class HostSimulation {
       const p = this.players.get(id);
       if (p) p.cash += EVASION_REWARD;
     }
+
+    this.pickups.tick(dt, this.players, (ev) => {
+      this.events.push(ev);
+    });
+    this.missions.tick(dt, this.players, (ev) => {
+      this.events.push(ev);
+    });
+    this.timeOfDay = (this.timeOfDay + dt / DAY_LENGTH_S) % 1;
   }
 
   private tryEnterNearestVehicle(p: InternalPlayer): void {
@@ -626,6 +649,7 @@ export class HostSimulation {
       frags: p.frags,
       deaths: p.deaths,
       wantedStars: this.wanted.getStars(p.id),
+      armor: p.armor,
     };
   }
 
@@ -657,12 +681,25 @@ export class HostSimulation {
       pos: { ...o.pos },
     }));
 
+    const pickups = this.pickups.getPickups().map((p) => ({
+      ...p,
+      pos: { ...p.pos },
+    }));
+
+    const missions = this.missions.getMissions().map((m) => ({
+      ...m,
+      checkpoints: m.checkpoints.map((c) => ({ ...c })),
+    }));
+
     return {
       tick: this.tickCount,
       serverTimeMs,
       players,
       vehicles,
       policeOfficers,
+      pickups,
+      missions,
+      timeOfDay: this.timeOfDay,
     };
   }
 }

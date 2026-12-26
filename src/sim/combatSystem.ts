@@ -1,4 +1,5 @@
 import {
+  ARMOR_ABSORB_RATIO,
   EXPLOSION_DAMAGE,
   EXPLOSION_RADIUS,
   FRAG_REWARD,
@@ -192,7 +193,13 @@ export class CombatSystem {
     const victim = this.ctx.players.get(victimId);
     if (!victim || victim.dead) return;
 
-    victim.hp = Math.max(0, victim.hp - damage);
+    let remaining = damage;
+    if (victim.armor > 0) {
+      const absorbed = Math.min(victim.armor, remaining * ARMOR_ABSORB_RATIO);
+      victim.armor -= absorbed;
+      remaining -= absorbed;
+    }
+    victim.hp = Math.max(0, victim.hp - remaining);
     const attacker = attackerId ? this.ctx.players.get(attackerId) : undefined;
     const isSelf = attackerId !== null && attackerId === victimId;
 
@@ -204,6 +211,7 @@ export class CombatSystem {
 
     victim.dead = true;
     victim.hp = 0;
+    victim.armor = 0;
     victim.deaths += 1;
     victim.respawnTimer = RESPAWN_DELAY_S;
 
@@ -342,6 +350,7 @@ export class CombatSystem {
       const spawn = this.ctx.getPlayerRespawnPoint();
       p.dead = false;
       p.hp = 100;
+      p.armor = 0;
       p.respawnTimer = 0;
       p.pos = { ...spawn.pos };
       p.yaw = spawn.yaw;

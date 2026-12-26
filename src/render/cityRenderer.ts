@@ -219,6 +219,16 @@ export class CityScene {
   private readonly disposables: Array<{ dispose(): void }> = [];
   private ferrisWheel: THREE.Group | null = null;
   private cloudsGroup = new THREE.Group();
+  private skyMat: THREE.MeshBasicMaterial | null = null;
+  private sunDisc: THREE.Mesh | null = null;
+  private sunDiscMat: THREE.MeshBasicMaterial | null = null;
+  private moonDisc: THREE.Mesh | null = null;
+  private cloudMat: THREE.MeshLambertMaterial | null = null;
+  private hemi: THREE.HemisphereLight | null = null;
+  private sun: THREE.DirectionalLight | null = null;
+  private lampGlowMat: THREE.MeshBasicMaterial | null = null;
+  private skyscraperMats: THREE.MeshStandardMaterial[] = [];
+  private lastTimeOfDay = -1;
 
   constructor(container: HTMLElement, city: CityData) {
     this.container = container;
@@ -256,6 +266,7 @@ export class CityScene {
     const skyDome = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(skyDome);
     this.disposables.push(skyTex, skyGeo, skyMat);
+    this.skyMat = skyMat;
 
     // Bright sun disc in sky
     const sunDiscGeo = new THREE.SphereGeometry(14, 16, 16);
@@ -264,11 +275,24 @@ export class CityScene {
     sunDisc.position.set(190, 220, 140);
     this.scene.add(sunDisc);
     this.disposables.push(sunDiscGeo, sunDiscMat);
+    this.sunDisc = sunDisc;
+    this.sunDiscMat = sunDiscMat;
+
+    // Moon disc for night hours
+    const moonDiscGeo = new THREE.SphereGeometry(9, 14, 14);
+    const moonDiscMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false });
+    const moonDisc = new THREE.Mesh(moonDiscGeo, moonDiscMat);
+    moonDisc.position.set(-190, 220, -140);
+    moonDisc.visible = false;
+    this.scene.add(moonDisc);
+    this.disposables.push(moonDiscGeo, moonDiscMat);
+    this.moonDisc = moonDisc;
 
     // Fluffy low-poly clouds
     const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, fog: false });
     const puffGeo = new THREE.DodecahedronGeometry(8, 0);
     this.disposables.push(cloudMat, puffGeo);
+    this.cloudMat = cloudMat;
     const cloudCoords: Array<[number, number, number, number]> = [
       [-140, 105, -120, 1.3],
       [40, 118, -160, 1.5],
@@ -299,6 +323,7 @@ export class CityScene {
     // Warm California lighting
     const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x8d7b68, 0.85);
     this.scene.add(hemi);
+    this.hemi = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.75);
     sun.position.set(110, 155, 85);
@@ -313,6 +338,66 @@ export class CityScene {
     sun.shadow.camera.bottom = -d;
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
+    this.sun = sun;
+  }
+
+  setTimeOfDay(t: number): void {
+    const wrapped = ((t % 1) + 1) % 1;
+    if (Math.abs(wrapped - this.lastTimeOfDay) < 0.0004) return;
+    this.lastTimeOfDay = wrapped;
+
+    const angle = wrapped * Math.PI * 2;
+    const sunHeight = Math.sin(angle);
+    const daylight = Math.max(0, Math.min(1, sunHeight * 1.6 + 0.25));
+    const night = 1 - daylight;
+    const horizon = Math.max(0, 1 - Math.abs(sunHeight) * 3.2);
+    const sunset = sunHeight > -0.3 ? horizon : 0;
+
+    const blend = (day: number, nightColor: number, sunsetColor: number): THREE.Color => {
+      const c = new THREE.Color(day);
+      c.lerp(new THREE.Color(nightColor), 1 - daylight);
+      c.lerp(new THREE.Color(sunsetColor), sunset * 0.55);
+      return c;
+    };
+
+    if (this.skyMat) this.skyMat.color.copy(blend(0xffffff, 0x24305c, 0xffb37a));
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(blend(0x7dd3fc, 0x0b1220, 0xf59e0b));
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(blend(0xbae6fd, 0x0f172a, 0xf59e0b));
+    }
+    if (this.sun) {
+      this.sun.color.copy(blend(0xfff1d6, 0x334155, 0xff8c42));
+      this.sun.intensity = 0.18 + daylight * 1.57;
+      this.sun.position.set(Math.cos(angle) * 120, 25 + Math.max(0, sunHeight) * 140, 85);
+    }
+    if (this.hemi) {
+      this.hemi.color.copy(blend(0xe0f2fe, 0x1e293b, 0xfbbf24));
+      this.hemi.groundColor.copy(blend(0x8d7b68, 0x0f172a, 0x7c2d12));
+      this.hemi.intensity = 0.28 + daylight * 0.57;
+    }
+    if (this.cloudMat) this.cloudMat.color.copy(blend(0xffffff, 0x334155, 0xfca5a5));
+    if (this.lampGlowMat) {
+      const glow = Math.min(1, night * 1.4 + sunset * 0.4);
+      this.lampGlowMat.color.copy(new THREE.Color(0x94a3b8).lerp(new THREE.Color(0xfef08a), glow));
+    }
+    for (const mat of this.skyscraperMats) {
+      mat.emissive.setHex(0xffd27a);
+      mat.emissiveIntensity = night * 0.55 + sunset * 0.15;
+    }
+    if (this.sunDisc && this.sunDiscMat) {
+      this.sunDisc.position.set(Math.cos(angle) * 280, Math.sin(angle) * 250, 140);
+      this.sunDisc.visible = sunHeight > -0.15;
+      this.sunDiscMat.color.copy(
+        new THREE.Color(0xfef9c3).lerp(new THREE.Color(0xff7a2f), sunset * 0.8),
+      );
+    }
+    if (this.moonDisc) {
+      this.moonDisc.position.set(-Math.cos(angle) * 280, -Math.sin(angle) * 250, -140);
+      this.moonDisc.visible = sunHeight < 0.15;
+    }
+    this.renderer.toneMappingExposure = 0.86 + daylight * 0.24;
   }
 
   private buildRoadsAndGround(city: CityData): void {
@@ -678,6 +763,7 @@ export class CityScene {
       roughness: 0.25,
       metalness: 0.35,
     });
+    this.skyscraperMats.push(mat);
     const bodyGeo = new THREE.BoxGeometry(b.width, mainH, b.depth);
     const body = new THREE.Mesh(bodyGeo, mat);
     body.position.set(b.x, mainH / 2, b.z);
@@ -941,6 +1027,7 @@ export class CityScene {
   private buildStreetProps(city: CityData): void {
     const metalMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    this.lampGlowMat = lampGlowMat;
     const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const craneMat = new THREE.MeshLambertMaterial({ color: 0xeab308 });

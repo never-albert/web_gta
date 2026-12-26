@@ -329,6 +329,41 @@ export class AudioEngine {
     }
   }
 
+  playPickup(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    try {
+      this.playTone(ctx, 'sine', 660, 660, 0.08, 0.1);
+      this.playTone(ctx, 'sine', 990, 990, 0.12, 0.1, 0.07);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
+  playMissionComplete(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    try {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        this.playTone(ctx, 'triangle', freq, freq, 0.2, 0.12, idx * 0.09);
+      });
+    } catch {
+      // ignore audio failures
+    }
+  }
+
+  playMissionFail(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    try {
+      this.playTone(ctx, 'sawtooth', 392, 330, 0.22, 0.1);
+      this.playTone(ctx, 'sawtooth', 294, 196, 0.3, 0.1, 0.2);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     try {

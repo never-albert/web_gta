@@ -140,6 +140,9 @@ export class SnapshotBuffer {
       players,
       vehicles,
       policeOfficers,
+      pickups: b.pickups,
+      missions: b.missions,
+      timeOfDay: b.timeOfDay ?? a.timeOfDay,
     };
   }
 }

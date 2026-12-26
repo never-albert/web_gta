@@ -52,6 +52,7 @@ function makeSnapshot(x: number, z: number, y = 1): WorldSnapshot {
         frags: 0,
         deaths: 0,
         wantedStars: 0,
+        armor: 0,
       },
     ],
     vehicles: [],

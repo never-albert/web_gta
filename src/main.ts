@@ -113,6 +113,13 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
     } else if (ev.type === 'killfeed') {
       hud.addKillfeed(ev);
       if (ev.victimId === session.localPlayerId) audio.playWasted();
+    } else if (ev.type === 'mission') {
+      if (ev.playerId === session.localPlayerId) {
+        if (ev.outcome === 'completed') audio.playMissionComplete();
+        else audio.playMissionFail();
+      }
+    } else if (ev.type === 'pickup') {
+      if (ev.playerId === session.localPlayerId) audio.playPickup();
     }
   };
   session.onEvent(handleEvent);
@@ -154,6 +161,15 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
       );
       hud.update(snap, session.localPlayerId);
       minimap.update(snap, session.localPlayerId);
+      cityScene.setTimeOfDay(snap.timeOfDay ?? 0.16);
+      const localMission = (snap.missions ?? []).find(
+        (m) => m.playerId === session.localPlayerId,
+      );
+      const checkpoint =
+        localMission && localMission.status === 'active'
+          ? (localMission.checkpoints[localMission.checkpointIndex] ?? null)
+          : null;
+      vfx.setCheckpointMarker(checkpoint);
       vfx.update(snap, dt);
       shop.update(snap, session.localPlayerId);
       leaderboard.update(snap, session.localPlayerId, session.getHostId());

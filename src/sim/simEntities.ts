@@ -14,6 +14,7 @@ export interface SimPlayer {
   cash: number;
   frags: number;
   deaths: number;
+  armor: number;
   velY: number;
   grounded: boolean;
 }

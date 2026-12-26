@@ -37,9 +37,57 @@ export class VfxRenderer {
   private smoke: SmokePuff[] = [];
   private smokeTimers = new Map<string, number>();
   private smokeGeo = new THREE.SphereGeometry(0.35, 6, 5);
+  private checkpointGroup: THREE.Group | null = null;
+  private checkpointRing: THREE.Mesh | null = null;
+  private checkpointDiamond: THREE.Mesh | null = null;
+  private checkpointTime = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  setCheckpointMarker(pos: Vec3 | null): void {
+    if (!pos) {
+      if (this.checkpointGroup) this.checkpointGroup.visible = false;
+      return;
+    }
+    if (!this.checkpointGroup) {
+      const group = new THREE.Group();
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 14, 16, 1, true), beamMat);
+      beam.position.y = 7;
+      group.add(beam);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.8, 32), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.08;
+      group.add(ring);
+
+      const diamondMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), diamondMat);
+      diamond.position.y = 2.2;
+      group.add(diamond);
+
+      this.scene.add(group);
+      this.checkpointGroup = group;
+      this.checkpointRing = ring;
+      this.checkpointDiamond = diamond;
+    }
+    this.checkpointGroup.visible = true;
+    this.checkpointGroup.position.set(pos.x, pos.y, pos.z);
   }
 
   spawnTracer(from: Vec3, to: Vec3): void {
@@ -114,6 +162,18 @@ export class VfxRenderer {
   }
 
   update(snapshot: WorldSnapshot, dt: number): void {
+    if (this.checkpointGroup && this.checkpointGroup.visible) {
+      this.checkpointTime += dt;
+      if (this.checkpointDiamond) {
+        this.checkpointDiamond.rotation.y += dt * 2.2;
+        this.checkpointDiamond.position.y = 2.2 + Math.sin(this.checkpointTime * 3) * 0.25;
+      }
+      if (this.checkpointRing) {
+        const pulse = 1 + Math.sin(this.checkpointTime * 4) * 0.08;
+        this.checkpointRing.scale.setScalar(pulse);
+      }
+    }
+
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const fx = this.tracers[i];
       fx.ttl -= dt;
@@ -196,6 +256,19 @@ export class VfxRenderer {
     for (const puff of this.smoke) {
       this.scene.remove(puff.mesh);
       puff.material.dispose();
+    }
+    if (this.checkpointGroup) {
+      this.scene.remove(this.checkpointGroup);
+      this.checkpointGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose();
+      });
+      this.checkpointGroup = null;
+      this.checkpointRing = null;
+      this.checkpointDiamond = null;
     }
     this.tracers = [];
     this.explosions = [];

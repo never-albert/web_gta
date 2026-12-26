@@ -32,6 +32,19 @@ export const WANTED_MAX_STARS = 5;
 export const WANTED_DECAY_S = 20;
 export const WANTED_POLICE_RADIUS = 45;
 
+export const DAY_LENGTH_S = 300;
+export const START_TIME_OF_DAY = 0.16;
+
+export const PICKUP_RADIUS = 1.8;
+export const PICKUP_RESPAWN_S = 25;
+export const HEALTH_PICKUP_HEAL = 40;
+export const ARMOR_PICKUP_AMOUNT = 50;
+export const MAX_ARMOR = 100;
+export const ARMOR_ABSORB_RATIO = 0.6;
+
+export const MISSION_RADIUS = 4.5;
+export const MISSION_COOLDOWN_S = 4;
+
 export const PLAYER_SPEEDS = {
   walk: 6.0,
   sprint: 9.5,

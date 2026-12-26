@@ -10,6 +10,9 @@ describe('AudioEngine safety & mute controls', () => {
     expect(() => audio.playExplosion(5)).not.toThrow();
     expect(() => audio.playCashChime()).not.toThrow();
     expect(() => audio.playWasted()).not.toThrow();
+    expect(() => audio.playPickup()).not.toThrow();
+    expect(() => audio.playMissionComplete()).not.toThrow();
+    expect(() => audio.playMissionFail()).not.toThrow();
 
     expect(audio.toggleMute()).toBe(true);
     expect(audio.isMuted()).toBe(true);

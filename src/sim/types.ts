@@ -53,6 +53,33 @@ export interface PlayerState {
   frags: number;
   deaths: number;
   wantedStars: number;
+  armor: number;
+}
+
+export type PickupKind = 'health' | 'armor';
+
+export interface PickupState {
+  id: string;
+  kind: PickupKind;
+  pos: Vec3;
+  active: boolean;
+  respawnTimer: number;
+}
+
+export type MissionType = 'courier' | 'hot_delivery' | 'checkpoint_rush';
+
+export type MissionStatus = 'active' | 'completed' | 'failed';
+
+export interface PlayerMissionState {
+  playerId: string;
+  type: MissionType;
+  title: string;
+  checkpoints: Vec3[];
+  checkpointIndex: number;
+  timeLeft: number;
+  reward: number;
+  status: MissionStatus;
+  cooldown: number;
 }
 
 export interface VehicleState {
@@ -83,6 +110,9 @@ export interface WorldSnapshot {
   players: PlayerState[];
   vehicles: VehicleState[];
   policeOfficers?: PoliceOfficerState[];
+  pickups?: PickupState[];
+  missions?: PlayerMissionState[];
+  timeOfDay?: number;
 }
 
 export interface GunshotEvent {
@@ -110,7 +140,22 @@ export interface KillfeedEvent {
   weaponLabel: string;
 }
 
-export type SimEvent = GunshotEvent | ExplosionEvent | KillfeedEvent;
+export interface MissionEvent {
+  type: 'mission';
+  playerId: string;
+  outcome: 'completed' | 'failed';
+  title: string;
+  reward: number;
+}
+
+export interface PickupEvent {
+  type: 'pickup';
+  playerId: string;
+  kind: PickupKind;
+  pos: Vec3;
+}
+
+export type SimEvent = GunshotEvent | ExplosionEvent | KillfeedEvent | MissionEvent | PickupEvent;
 
 export interface ShopRequest {
   archetype: VehicleArchetypeId;

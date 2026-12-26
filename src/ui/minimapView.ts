@@ -66,6 +66,15 @@ export class MinimapView {
       ctx.fillRect(vx - 2, vz - 2, 4, 4);
     }
 
+    for (const pickup of snapshot.pickups ?? []) {
+      if (!pickup.active) continue;
+      const [px, pz] = this.toMap(pickup.pos.x, pickup.pos.z);
+      ctx.fillStyle = pickup.kind === 'health' ? '#22c55e' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(px, pz, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     for (const p of snapshot.players) {
       const [px, pz] = this.toMap(p.pos.x, p.pos.z);
       if (p.id === localPlayerId) {
@@ -108,6 +117,25 @@ export class MinimapView {
       ctx.beginPath();
       ctx.arc(ox, oz, 2.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    const localMission = (snapshot.missions ?? []).find((m) => m.playerId === localPlayerId);
+    if (localMission && localMission.status === 'active') {
+      const target = localMission.checkpoints[localMission.checkpointIndex];
+      if (target) {
+        const [tx, tz] = this.toMap(target.x, target.z);
+        const pulse = 1 + Math.sin(Date.now() / 160) * 0.25;
+        ctx.save();
+        ctx.translate(tx, tz);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        const half = 4 * pulse;
+        ctx.fillRect(-half, -half, half * 2, half * 2);
+        ctx.strokeRect(-half, -half, half * 2, half * 2);
+        ctx.restore();
+      }
     }
   }
 

@@ -33,6 +33,14 @@ export class HudView {
   private respawnEl: HTMLElement;
   private muteBtn: HTMLButtonElement;
   private volumeSlider: HTMLInputElement;
+  private armorBar: HTMLElement;
+  private armorFill: HTMLElement;
+  private armorText: HTMLElement;
+  private missionPanel: HTMLElement;
+  private missionTitle: HTMLElement;
+  private missionObjective: HTMLElement;
+  private missionTimer: HTMLElement;
+  private missionReward: HTMLElement;
   private killfeed: KillfeedEntry[] = [];
 
   constructor(
@@ -67,8 +75,17 @@ export class HudView {
       </div>
       <div id="hud-crosshair" class="crosshair">+</div>
       <div id="hud-interact" class="interact-prompt" style="display:none"></div>
+      <div id="hud-mission" class="mission-panel" style="display:none">
+        <div id="mission-title" class="mission-title"></div>
+        <div id="mission-objective" class="mission-objective"></div>
+        <div class="mission-meta">
+          <span id="mission-timer" class="mission-timer"></span>
+          <span id="mission-reward" class="mission-reward"></span>
+        </div>
+      </div>
       <div class="hud-bottom-right">
         <div id="hud-speed" class="speed-box" style="display:none">0 km/h</div>
+        <div id="hud-armor" class="armor-bar" style="display:none"><div id="hud-armor-fill" class="armor-fill"></div><span id="hud-armor-text">0 AP</span></div>
         <div class="hp-bar"><div id="hud-hp-fill" class="hp-fill"></div><span id="hud-hp-text">100</span></div>
       </div>
       <div id="hud-wasted" class="wasted-overlay" style="display:none">
@@ -101,6 +118,14 @@ export class HudView {
     this.respawnEl = this.el.querySelector('#hud-respawn')!;
     this.muteBtn = this.el.querySelector('#btn-mute')!;
     this.volumeSlider = this.el.querySelector('#hud-volume')!;
+    this.armorBar = this.el.querySelector('#hud-armor')!;
+    this.armorFill = this.el.querySelector('#hud-armor-fill')!;
+    this.armorText = this.el.querySelector('#hud-armor-text')!;
+    this.missionPanel = this.el.querySelector('#hud-mission')!;
+    this.missionTitle = this.el.querySelector('#mission-title')!;
+    this.missionObjective = this.el.querySelector('#mission-objective')!;
+    this.missionTimer = this.el.querySelector('#mission-timer')!;
+    this.missionReward = this.el.querySelector('#mission-reward')!;
 
     this.el.querySelector('#btn-copy-link')!.addEventListener('click', () => {
       void navigator.clipboard?.writeText(window.location.href);
@@ -150,6 +175,39 @@ export class HudView {
     this.hpFill.style.width = `${hpPct}%`;
     this.hpFill.style.background = hpPct < 35 ? '#ef4444' : '#22c55e';
     this.hpText.textContent = `${Math.round(hpPct)} HP`;
+
+    const armorPct = Math.max(0, Math.min(100, local.armor));
+    if (armorPct > 0) {
+      this.armorBar.style.display = 'block';
+      this.armorFill.style.width = `${armorPct}%`;
+      this.armorText.textContent = `${Math.round(armorPct)} AP`;
+    } else {
+      this.armorBar.style.display = 'none';
+    }
+
+    const mission = (snapshot.missions ?? []).find((m) => m.playerId === localPlayerId);
+    if (mission) {
+      this.missionPanel.style.display = 'block';
+      this.missionTitle.textContent = mission.title;
+      if (mission.status === 'active') {
+        this.missionPanel.className = 'mission-panel mission-active';
+        this.missionObjective.textContent = `Reach checkpoint ${mission.checkpointIndex + 1}/${mission.checkpoints.length}`;
+        this.missionTimer.textContent = `${Math.max(0, mission.timeLeft).toFixed(1)}s`;
+        this.missionReward.textContent = `+$${mission.reward}`;
+      } else if (mission.status === 'completed') {
+        this.missionPanel.className = 'mission-panel mission-complete';
+        this.missionObjective.textContent = `COMPLETE  +$${mission.reward}`;
+        this.missionTimer.textContent = `Next job in ${Math.max(0, mission.cooldown).toFixed(1)}s`;
+        this.missionReward.textContent = '';
+      } else {
+        this.missionPanel.className = 'mission-panel mission-failed';
+        this.missionObjective.textContent = 'FAILED';
+        this.missionTimer.textContent = `Next job in ${Math.max(0, mission.cooldown).toFixed(1)}s`;
+        this.missionReward.textContent = '';
+      }
+    } else {
+      this.missionPanel.style.display = 'none';
+    }
 
     const stars = Math.max(0, Math.min(5, local.wantedStars));
     this.wantedEl.textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);

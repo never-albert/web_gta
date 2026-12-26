@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VEHICLE_ARCHETYPES } from '../sim/constants';
-import type { PlayerState, VehicleState, WorldSnapshot } from '../sim/types';
+import type { PickupState, PlayerState, VehicleState, WorldSnapshot } from '../sim/types';
 
 interface PlayerMeshSet {
   group: THREE.Group;
@@ -32,6 +32,11 @@ interface OfficerMeshSet {
   lastZ: number;
 }
 
+interface PickupMeshSet {
+  group: THREE.Group;
+  phase: number;
+}
+
 function createNameTag(name: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -60,7 +65,9 @@ export class EntityRenderer {
   private playerMeshes = new Map<string, PlayerMeshSet>();
   private vehicleMeshes = new Map<string, VehicleMeshSet>();
   private officerMeshes = new Map<string, OfficerMeshSet>();
+  private pickupMeshes = new Map<string, PickupMeshSet>();
   private sirenTimer = 0;
+  private pickupClock = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -179,6 +186,42 @@ export class EntityRenderer {
 
     this.scene.add(group);
     return { group, leftLeg, rightLeg, leftArm, rightArm, walkPhase: 0, lastX: 0, lastZ: 0 };
+  }
+
+  private createPickupMesh(pickup: PickupState): PickupMeshSet {
+    const group = new THREE.Group();
+    if (pickup.kind === 'health') {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.55, 0.55),
+        new THREE.MeshStandardMaterial({
+          color: 0x22c55e,
+          emissive: 0x15803d,
+          emissiveIntensity: 0.6,
+          roughness: 0.4,
+        }),
+      );
+      const crossMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.58), crossMat);
+      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.58), crossMat);
+      group.add(body, crossH, crossV);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.62, 0.42),
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.6,
+          roughness: 0.35,
+        }),
+      );
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.38, 0.46),
+        new THREE.MeshBasicMaterial({ color: 0xbfdbfe }),
+      );
+      group.add(body, plate);
+    }
+    this.scene.add(group);
+    return { group, phase: Math.random() * Math.PI * 2 };
   }
 
   private createVehicleMesh(v: VehicleState): VehicleMeshSet {
@@ -304,6 +347,7 @@ export class EntityRenderer {
 
   sync(snapshot: WorldSnapshot, _localPlayerId: string, dt: number): void {
     this.sirenTimer += dt;
+    this.pickupClock += dt;
     const flash = Math.floor(this.sirenTimer * 6) % 2 === 0;
 
     const activePlayers = new Set<string>();
@@ -419,14 +463,37 @@ export class EntityRenderer {
         this.officerMeshes.delete(id);
       }
     }
+
+    const activePickups = new Set<string>();
+    for (const pickup of snapshot.pickups ?? []) {
+      activePickups.add(pickup.id);
+      let entry = this.pickupMeshes.get(pickup.id);
+      if (!entry) {
+        entry = this.createPickupMesh(pickup);
+        this.pickupMeshes.set(pickup.id, entry);
+      }
+      entry.group.visible = pickup.active;
+      const bob = Math.sin(this.pickupClock * 2.5 + entry.phase) * 0.15;
+      entry.group.position.set(pickup.pos.x, pickup.pos.y + 0.85 + bob, pickup.pos.z);
+      entry.group.rotation.y = this.pickupClock * 1.6 + entry.phase;
+    }
+
+    for (const [id, entry] of this.pickupMeshes) {
+      if (!activePickups.has(id)) {
+        this.scene.remove(entry.group);
+        this.pickupMeshes.delete(id);
+      }
+    }
   }
 
   dispose(): void {
     for (const e of this.playerMeshes.values()) this.scene.remove(e.group);
     for (const e of this.vehicleMeshes.values()) this.scene.remove(e.group);
     for (const e of this.officerMeshes.values()) this.scene.remove(e.group);
+    for (const e of this.pickupMeshes.values()) this.scene.remove(e.group);
     this.playerMeshes.clear();
     this.vehicleMeshes.clear();
     this.officerMeshes.clear();
+    this.pickupMeshes.clear();
   }
 }
