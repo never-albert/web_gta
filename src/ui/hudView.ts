@@ -148,8 +148,9 @@ export class HudView {
   addKillfeed(ev: KillfeedEvent): void {
     const row = document.createElement('div');
     row.className = 'killfeed-row';
-    const killer = ev.killerName ? `${ev.killerName} ` : '';
-    row.textContent = `${killer}[${ev.weaponLabel}] ${ev.victimName}`;
+    row.textContent = ev.killerName
+      ? `${ev.killerName} [${ev.weaponLabel}] ${ev.victimName}`
+      : `${ev.victimName} [${ev.weaponLabel}]`;
     this.killfeedEl.appendChild(row);
     this.killfeed.push({ el: row, expiresAt: Date.now() + KILLFEED_TTL_MS });
     while (this.killfeed.length > KILLFEED_MAX) {

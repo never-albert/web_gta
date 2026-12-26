@@ -4,6 +4,7 @@ export class ChatView {
   readonly el: HTMLElement;
   private logEl: HTMLElement;
   private inputEl: HTMLInputElement;
+  private blocked = false;
 
   constructor(
     container: HTMLElement,
@@ -39,12 +40,20 @@ export class ChatView {
   }
 
   private onGlobalKey = (e: KeyboardEvent): void => {
+    if (this.blocked) return;
     if (document.activeElement === this.inputEl) return;
     if (e.code === 'KeyT' || e.key === 'Enter') {
       e.preventDefault();
       this.inputEl.focus();
     }
   };
+
+  setBlocked(blocked: boolean): void {
+    this.blocked = blocked;
+    if (blocked && document.activeElement === this.inputEl) {
+      this.inputEl.blur();
+    }
+  }
 
   addMessage(msg: ChatMessage): void {
     const row = document.createElement('div');

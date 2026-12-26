@@ -38,4 +38,24 @@ describe('EconomySystem & Vehicle Shop', () => {
     sim.addCashForTest('p1', 1000);
     expect(sim.requestVehicleSpawn('p1', 'suv').ok).toBe(false);
   });
+
+  it('does not spawn a purchased vehicle on top of another player', async () => {
+    const sim = await HostSimulation.create(200);
+    sim.addPlayer('p1', 'Alice');
+    sim.addPlayer('p2', 'Bob');
+    const p1 = sim.getSnapshot().players.find((p) => p.id === 'p1')!;
+    const beforeIds = new Set(sim.getSnapshot().vehicles.map((v) => v.id));
+    sim.teleportPlayerForTest('p2', {
+      x: p1.pos.x - Math.sin(p1.yaw) * 6,
+      y: 1,
+      z: p1.pos.z - Math.cos(p1.yaw) * 6,
+    });
+
+    const res = sim.requestVehicleSpawn('p1', 'sedan');
+    expect(res.ok).toBe(true);
+    const spawned = sim.getSnapshot().vehicles.find((v) => !beforeIds.has(v.id))!;
+    expect(spawned).toBeDefined();
+    const p2 = sim.getSnapshot().players.find((p) => p.id === 'p2')!;
+    expect(Math.hypot(spawned.pos.x - p2.pos.x, spawned.pos.z - p2.pos.z)).toBeGreaterThan(2.2);
+  });
 });

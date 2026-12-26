@@ -18,14 +18,16 @@ import type {
 } from '../sim/types';
 import { normalizeRoomCode, roomCodeToSeed } from '../world/prng';
 import {
+  isShopResultMsg,
   sanitizePlayerInput,
   sanitizeShopRequest,
   type ChatBroadcastMsg,
   type ChatPacket,
   type JoinHelloMsg,
   type RoomInitMsg,
+  type ShopResultMsg,
 } from './protocol';
-import { SnapshotBuffer } from './snapshotBuffer';
+import { interpolateSnapshots, SnapshotBuffer } from './snapshotBuffer';
 import type { Channel, NetworkTransport } from './transport';
 
 export type SessionRole = 'host' | 'peer';
@@ -44,6 +46,8 @@ export class RoomSession {
   private hostPeerId: string | null = null;
   private snapshotBuffer = new SnapshotBuffer(INTERP_DELAY_MS);
   private lastSnapshotRecvMs = 0;
+  private hostPrevSnapshot: WorldSnapshot | null = null;
+  private hostCurrSnapshot: WorldSnapshot | null = null;
 
   private simAccumSec = 0;
   private lastUpdateMs: number | null = null;
@@ -63,11 +67,14 @@ export class RoomSession {
   private chInput: Channel<PlayerInput>;
   private chSnap: Channel<WorldSnapshot>;
   private chChat: Channel<ChatPacket | ChatBroadcastMsg>;
-  private chShop: Channel<ShopRequest>;
+  private chShop: Channel<ShopRequest | ShopResultMsg>;
   private chEvent: Channel<SimEvent>;
 
   private chatListeners: Array<(msg: ChatMessage) => void> = [];
   private eventListeners: Array<(ev: SimEvent) => void> = [];
+  private shopResultListeners: Array<
+    (archetype: VehicleArchetypeId, result: ShopPurchaseResult) => void
+  > = [];
   private peerNames = new Map<string, string>();
   private chatSeq = 0;
 
@@ -92,7 +99,7 @@ export class RoomSession {
     this.chInput = transport.makeChannel<PlayerInput>('input');
     this.chSnap = transport.makeChannel<WorldSnapshot>('snap');
     this.chChat = transport.makeChannel<ChatPacket | ChatBroadcastMsg>('chat');
-    this.chShop = transport.makeChannel<ShopRequest>('shop');
+    this.chShop = transport.makeChannel<ShopRequest | ShopResultMsg>('shop');
     this.chEvent = transport.makeChannel<SimEvent>('event');
 
     if (role === 'host') {
@@ -183,9 +190,11 @@ export class RoomSession {
     });
 
     this.chShop.onReceive((raw, peerId) => {
+      if (isShopResultMsg(raw)) return;
       const req = sanitizeShopRequest(raw);
       if (!req) return;
-      sim.requestVehicleSpawn(peerId, req.archetype);
+      const result = sim.requestVehicleSpawn(peerId, req.archetype);
+      this.chShop.send({ archetype: req.archetype, result }, peerId);
     });
   }
 
@@ -197,7 +206,7 @@ export class RoomSession {
     this.chInit.onReceive((msg, peerId) => {
       this.hostPeerId = peerId;
       this.status = 'connected';
-      const now = this.lastUpdateMs ?? Date.now();
+      const now = this.lastUpdateMs ?? 0;
       this.lastSnapshotRecvMs = now;
       this.snapshotBuffer.push(msg.snapshot, now);
     });
@@ -208,7 +217,7 @@ export class RoomSession {
         this.hostPeerId = peerId;
         this.status = 'connected';
       }
-      const now = this.lastUpdateMs ?? Date.now();
+      const now = this.lastUpdateMs ?? 0;
       this.lastSnapshotRecvMs = now;
       this.snapshotBuffer.push(snap, now);
     });
@@ -226,9 +235,17 @@ export class RoomSession {
       }
     });
 
-    this.chEvent.onReceive((ev) => {
+    this.chEvent.onReceive((ev, peerId) => {
+      if (this.hostPeerId && peerId !== this.hostPeerId) return;
       if (ev && typeof ev === 'object' && typeof ev.type === 'string') {
         this.emitEvent(ev);
+      }
+    });
+
+    this.chShop.onReceive((raw, peerId) => {
+      if (this.hostPeerId && peerId !== this.hostPeerId) return;
+      if (isShopResultMsg(raw)) {
+        this.emitShopResult(raw.archetype, raw.result);
       }
     });
   }
@@ -283,6 +300,14 @@ export class RoomSession {
     for (const cb of this.eventListeners) cb(ev);
   }
 
+  onShopResult(cb: (archetype: VehicleArchetypeId, result: ShopPurchaseResult) => void): void {
+    this.shopResultListeners.push(cb);
+  }
+
+  private emitShopResult(archetype: VehicleArchetypeId, result: ShopPurchaseResult): void {
+    for (const cb of this.shopResultListeners) cb(archetype, result);
+  }
+
   getHostId(): string | null {
     return this.role === 'host' ? this.localPlayerId : this.hostPeerId;
   }
@@ -312,9 +337,15 @@ export class RoomSession {
       this.simAccumSec += elapsedSec;
       let steps = 0;
       while (this.simAccumSec >= DT && steps < SIM_HZ) {
+        this.hostPrevSnapshot = this.hostCurrSnapshot ?? this.hostSim.getSnapshot(nowMs);
         this.hostSim.tick(DT);
+        this.hostCurrSnapshot = this.hostSim.getSnapshot(nowMs);
         this.simAccumSec -= DT;
         steps++;
+      }
+      if (!this.hostCurrSnapshot) {
+        this.hostCurrSnapshot = this.hostSim.getSnapshot(nowMs);
+        this.hostPrevSnapshot = this.hostCurrSnapshot;
       }
       if (nowMs - this.lastSnapshotBroadcastMs >= 1000 / SNAPSHOT_HZ) {
         this.lastSnapshotBroadcastMs = nowMs;
@@ -342,7 +373,15 @@ export class RoomSession {
 
   getRenderSnapshot(nowMs: number): WorldSnapshot | null {
     if (this.role === 'host' && this.hostSim) {
-      return this.hostSim.getSnapshot(nowMs);
+      if (!this.hostCurrSnapshot) {
+        this.hostCurrSnapshot = this.hostSim.getSnapshot(nowMs);
+        this.hostPrevSnapshot = this.hostCurrSnapshot;
+      }
+      const prev = this.hostPrevSnapshot ?? this.hostCurrSnapshot;
+      const curr = this.hostCurrSnapshot;
+      if (prev === curr) return curr;
+      const alpha = Math.max(0, Math.min(1, this.simAccumSec / DT));
+      return interpolateSnapshots(prev, curr, alpha);
     }
     return this.snapshotBuffer.sample(nowMs);
   }

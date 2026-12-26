@@ -18,6 +18,7 @@ export interface ShopPurchaseResult {
 export interface EconomyContext {
   physics: PhysicsWorld;
   vehicles: Map<string, SimVehicle>;
+  players: ReadonlyMap<string, SimPlayer>;
   nowSec: number;
   spawnVehicle: (archetype: VehicleArchetypeId, pos: Vec3, yaw: number) => string;
   removeVehicle: (id: string) => void;
@@ -89,6 +90,13 @@ export class EconomySystem {
       for (const v of ctx.vehicles.values()) {
         const tf = ctx.physics.getVehicleTransform(v.id);
         if (Math.hypot(tf.pos.x - x, tf.pos.z - z) < 4.6) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+      for (const p of ctx.players.values()) {
+        if (Math.hypot(p.pos.x - x, p.pos.z - z) < 2.2) {
           overlaps = true;
           break;
         }

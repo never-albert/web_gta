@@ -21,4 +21,29 @@ describe('RoomSession combat & shop events', () => {
     host.destroy();
     peer.destroy();
   });
+
+  it('sends shop purchase results back to the requesting peer', async () => {
+    const hub = new MockTransportHub();
+    const host = await RoomSession.createHost('SHOP01', 'Host', hub.createTransport('h1'));
+    const peer = await RoomSession.joinPeer('SHOP01', 'Guest', hub.createTransport('p1'));
+    host.update(1000);
+    host.update(1060);
+    peer.update(1060);
+
+    const results: Array<{ archetype: string; ok: boolean; reason?: string }> = [];
+    peer.onShopResult((archetype, result) => {
+      results.push({ archetype, ok: result.ok, reason: result.reason });
+    });
+
+    peer.requestVehicleSpawn('sports');
+    host.update(1120);
+    expect(results).toEqual([{ archetype: 'sports', ok: false, reason: 'insufficient_funds' }]);
+
+    peer.requestVehicleSpawn('sedan');
+    host.update(1180);
+    expect(results[1]).toEqual({ archetype: 'sedan', ok: true, reason: undefined });
+
+    host.destroy();
+    peer.destroy();
+  });
 });

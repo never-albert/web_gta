@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { CombatSystem, type CombatContext } from '../../src/sim/combatSystem';
 import { HostSimulation } from '../../src/sim/hostSimulation';
+import type { PhysicsWorld } from '../../src/sim/physicsWorld';
+import type { SimPlayer, SimVehicle } from '../../src/sim/simEntities';
 import { InputButton } from '../../src/sim/types';
 
 describe('CombatSystem, explosions & respawn', () => {
@@ -55,5 +58,72 @@ describe('CombatSystem, explosions & respawn', () => {
     expect(p1.deaths).toBe(1);
     expect(p1.frags).toBe(0);
     expect(p1.cash).toBe(startCash);
+  });
+
+  it('ramming an officer with a fast vehicle damages them once per cooldown', () => {
+    const player: SimPlayer = {
+      id: 'p1',
+      name: 'Alice',
+      pos: { x: 0, y: 1, z: 1.5 },
+      yaw: 0,
+      hp: 100,
+      speed: 0,
+      dead: false,
+      respawnTimer: 0,
+      vehicleId: null,
+      seatIndex: null,
+      cash: 200,
+      frags: 0,
+      deaths: 0,
+      armor: 0,
+      velY: 0,
+      grounded: true,
+    };
+    const vehicle: SimVehicle = {
+      id: 'v1',
+      archetype: 'suv',
+      hp: 100,
+      burned: false,
+      respawnTimer: 0,
+      seats: ['driver', null],
+      speed: 20,
+      drifting: false,
+      spawnedSeq: 1,
+      aiControlled: false,
+    };
+    const officer = { id: 'o1', pos: { x: 1.5, y: 1, z: 0 }, hp: 100, dead: false };
+    const officerHits: Array<{ id: string; dmg: number; attacker: string | null; cause: string }> = [];
+    const ctx = {
+      physics: {
+        getVehicleTransform: () => ({ pos: { x: 0, y: 0.9, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 } }),
+      } as unknown as PhysicsWorld,
+      players: new Map([[player.id, player]]),
+      vehicles: new Map([[vehicle.id, vehicle]]),
+      getOfficers: () => [officer],
+      getVehicleIdByCollider: () => undefined,
+      emit: () => {},
+      damageOfficer: (id: string, dmg: number, attacker: string | null, cause: string) => {
+        officerHits.push({ id, dmg, attacker, cause });
+      },
+      onPlayerHit: () => {},
+      onPlayerKilled: () => {},
+      onVehicleExploded: () => {},
+      respawnPlayer: () => {},
+      respawnVehicle: () => {},
+      getPlayerRespawnPoint: () => ({ pos: { x: 0, y: 1, z: 0 }, yaw: 0 }),
+      getVehicleRespawnPoint: () => ({ pos: { x: 0, y: 0.9, z: 0 }, yaw: 0 }),
+    } satisfies CombatContext;
+    const combat = new CombatSystem(ctx);
+
+    combat.tick(1 / 30);
+    expect(officerHits).toEqual([{ id: 'o1', dmg: 63, attacker: 'driver', cause: 'car' }]);
+    expect(player.hp).toBe(37);
+
+    combat.tick(1 / 30);
+    expect(officerHits).toHaveLength(1);
+
+    vehicle.speed = 6;
+    combat.tick(1);
+    expect(officerHits).toHaveLength(1);
   });
 });

@@ -240,7 +240,7 @@ export class HostSimulation {
     const existing = this.players.get(id);
     if (existing) return this.toPlayerState(existing);
 
-    const spawn = this.city.playerSpawns[this.players.size % this.city.playerSpawns.length];
+    const spawn = this.findPlayerJoinSpawn();
     const color = PLAYER_COLORS[this.nextColorIndex % PLAYER_COLORS.length];
     this.nextColorIndex++;
 
@@ -338,6 +338,7 @@ export class HostSimulation {
     return this.economy.requestVehicleSpawn(p, archetype, {
       physics: this.physics,
       vehicles: this.vehicles,
+      players: this.players,
       nowSec: this.tickCount * DT,
       spawnVehicle: (arch, pos, yaw) => this.spawnVehicle(arch, pos, yaw),
       removeVehicle: (id) => this.removeVehicle(id),
@@ -584,6 +585,35 @@ export class HostSimulation {
     }
   }
 
+  private findPlayerJoinSpawn(): { x: number; y: number; z: number; yaw: number } {
+    const spawns = this.city.playerSpawns;
+    const start = this.players.size % spawns.length;
+    for (let i = 0; i < spawns.length; i++) {
+      const sp = spawns[(start + i) % spawns.length];
+      if (!this.physics.isPointClearOfBuildings(sp.x, sp.y, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+        continue;
+      }
+      let occupied = false;
+      for (const p of this.players.values()) {
+        if (Math.hypot(p.pos.x - sp.x, p.pos.z - sp.z) < 2.5) {
+          occupied = true;
+          break;
+        }
+      }
+      if (occupied) continue;
+      for (const v of this.vehicles.values()) {
+        const tf = this.physics.getVehicleTransform(v.id);
+        if (Math.hypot(tf.pos.x - sp.x, tf.pos.z - sp.z) < 2.6) {
+          occupied = true;
+          break;
+        }
+      }
+      if (occupied) continue;
+      return sp;
+    }
+    return spawns[start];
+  }
+
   private findPlayerRespawnPoint(): { pos: Vec3; yaw: number } {
     const spawns = this.city.playerSpawns;
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -601,6 +631,20 @@ export class HostSimulation {
       }
       if (blocked) continue;
       return { pos: { x: sp.x, y: 1.0, z: sp.z }, yaw: sp.yaw };
+    }
+    for (const sp of spawns) {
+      if (!this.physics.isPointClearOfBuildings(sp.x, 1.0, sp.z, PLAYER_SPEEDS.capsuleRadius)) {
+        continue;
+      }
+      let blocked = false;
+      for (const v of this.vehicles.values()) {
+        const tf = this.physics.getVehicleTransform(v.id);
+        if (Math.hypot(tf.pos.x - sp.x, tf.pos.z - sp.z) < 2.6) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return { pos: { x: sp.x, y: 1.0, z: sp.z }, yaw: sp.yaw };
     }
     const fallback = spawns[0];
     return { pos: { x: fallback.x, y: 1.0, z: fallback.z }, yaw: fallback.yaw };

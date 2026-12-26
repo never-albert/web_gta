@@ -360,22 +360,22 @@ export class CityScene {
       return c;
     };
 
-    if (this.skyMat) this.skyMat.color.copy(blend(0xffffff, 0x24305c, 0xffb37a));
+    if (this.skyMat) this.skyMat.color.copy(blend(0xffffff, 0x2a3a6e, 0xffb37a));
     if (this.scene.background instanceof THREE.Color) {
-      this.scene.background.copy(blend(0x7dd3fc, 0x0b1220, 0xf59e0b));
+      this.scene.background.copy(blend(0x7dd3fc, 0x111a33, 0xf59e0b));
     }
     if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.color.copy(blend(0xbae6fd, 0x0f172a, 0xf59e0b));
+      this.scene.fog.color.copy(blend(0xbae6fd, 0x16213e, 0xf59e0b));
     }
     if (this.sun) {
-      this.sun.color.copy(blend(0xfff1d6, 0x334155, 0xff8c42));
-      this.sun.intensity = 0.18 + daylight * 1.57;
+      this.sun.color.copy(blend(0xfff1d6, 0x93c5fd, 0xff8c42));
+      this.sun.intensity = 0.35 + daylight * 1.4;
       this.sun.position.set(Math.cos(angle) * 120, 25 + Math.max(0, sunHeight) * 140, 85);
     }
     if (this.hemi) {
-      this.hemi.color.copy(blend(0xe0f2fe, 0x1e293b, 0xfbbf24));
-      this.hemi.groundColor.copy(blend(0x8d7b68, 0x0f172a, 0x7c2d12));
-      this.hemi.intensity = 0.28 + daylight * 0.57;
+      this.hemi.color.copy(blend(0xe0f2fe, 0x334155, 0xfbbf24));
+      this.hemi.groundColor.copy(blend(0x8d7b68, 0x1e293b, 0x7c2d12));
+      this.hemi.intensity = 0.45 + daylight * 0.4;
     }
     if (this.cloudMat) this.cloudMat.color.copy(blend(0xffffff, 0x334155, 0xfca5a5));
     if (this.lampGlowMat) {
@@ -397,7 +397,7 @@ export class CityScene {
       this.moonDisc.position.set(-Math.cos(angle) * 280, -Math.sin(angle) * 250, -140);
       this.moonDisc.visible = sunHeight < 0.15;
     }
-    this.renderer.toneMappingExposure = 0.86 + daylight * 0.24;
+    this.renderer.toneMappingExposure = 0.95 + daylight * 0.15;
   }
 
   private buildRoadsAndGround(city: CityData): void {

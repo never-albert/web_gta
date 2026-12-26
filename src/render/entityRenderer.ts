@@ -37,6 +37,25 @@ interface PickupMeshSet {
   phase: number;
 }
 
+function disposeGroup(group: THREE.Object3D): void {
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = (mesh as unknown as { material?: THREE.Material | THREE.Material[] }).material;
+    if (Array.isArray(mat)) {
+      for (const m of mat) disposeMaterial(m);
+    } else if (mat) {
+      disposeMaterial(mat);
+    }
+  });
+}
+
+function disposeMaterial(mat: THREE.Material): void {
+  const map = (mat as THREE.SpriteMaterial).map;
+  if (map) map.dispose();
+  mat.dispose();
+}
+
 function createNameTag(name: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -380,6 +399,7 @@ export class EntityRenderer {
     for (const [id, entry] of this.playerMeshes) {
       if (!activePlayers.has(id)) {
         this.scene.remove(entry.group);
+        disposeGroup(entry.group);
         this.playerMeshes.delete(id);
       }
     }
@@ -422,6 +442,7 @@ export class EntityRenderer {
     for (const [id, entry] of this.vehicleMeshes) {
       if (!activeVehicles.has(id)) {
         this.scene.remove(entry.group);
+        disposeGroup(entry.group);
         this.vehicleMeshes.delete(id);
       }
     }
@@ -460,6 +481,7 @@ export class EntityRenderer {
     for (const [id, entry] of this.officerMeshes) {
       if (!activeOfficers.has(id)) {
         this.scene.remove(entry.group);
+        disposeGroup(entry.group);
         this.officerMeshes.delete(id);
       }
     }
@@ -481,16 +503,29 @@ export class EntityRenderer {
     for (const [id, entry] of this.pickupMeshes) {
       if (!activePickups.has(id)) {
         this.scene.remove(entry.group);
+        disposeGroup(entry.group);
         this.pickupMeshes.delete(id);
       }
     }
   }
 
   dispose(): void {
-    for (const e of this.playerMeshes.values()) this.scene.remove(e.group);
-    for (const e of this.vehicleMeshes.values()) this.scene.remove(e.group);
-    for (const e of this.officerMeshes.values()) this.scene.remove(e.group);
-    for (const e of this.pickupMeshes.values()) this.scene.remove(e.group);
+    for (const e of this.playerMeshes.values()) {
+      this.scene.remove(e.group);
+      disposeGroup(e.group);
+    }
+    for (const e of this.vehicleMeshes.values()) {
+      this.scene.remove(e.group);
+      disposeGroup(e.group);
+    }
+    for (const e of this.officerMeshes.values()) {
+      this.scene.remove(e.group);
+      disposeGroup(e.group);
+    }
+    for (const e of this.pickupMeshes.values()) {
+      this.scene.remove(e.group);
+      disposeGroup(e.group);
+    }
     this.playerMeshes.clear();
     this.vehicleMeshes.clear();
     this.officerMeshes.clear();

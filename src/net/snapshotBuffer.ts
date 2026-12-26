@@ -58,6 +58,67 @@ function slerpQuat(a: Quat, b: Quat, t: number): Quat {
   };
 }
 
+function dist3(a: Vec3, b: Vec3): number {
+  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+
+export function interpolateSnapshots(a: WorldSnapshot, b: WorldSnapshot, t: number): WorldSnapshot {
+  const aPlayers = new Map(a.players.map((p) => [p.id, p]));
+  const players = b.players.map((bp) => {
+    const ap = aPlayers.get(bp.id);
+    if (!ap) return bp;
+    const snap = ap.dead !== bp.dead || dist3(ap.pos, bp.pos) > 15;
+    return {
+      ...bp,
+      pos: snap ? bp.pos : lerpVec3(ap.pos, bp.pos, t),
+      yaw: snap ? bp.yaw : lerpAngle(ap.yaw, bp.yaw, t),
+      speed: lerp(ap.speed, bp.speed, t),
+    };
+  });
+
+  const aVehicles = new Map(a.vehicles.map((v) => [v.id, v]));
+  const vehicles = b.vehicles.map((bv) => {
+    const av = aVehicles.get(bv.id);
+    if (!av) return bv;
+    const snap = Boolean(av.burned) !== Boolean(bv.burned) || dist3(av.pos, bv.pos) > 20;
+    return {
+      ...bv,
+      pos: snap ? bv.pos : lerpVec3(av.pos, bv.pos, t),
+      rot: snap ? bv.rot : slerpQuat(av.rot, bv.rot, t),
+      speed: lerp(av.speed, bv.speed, t),
+    };
+  });
+
+  const aOfficers = new Map((a.policeOfficers ?? []).map((o) => [o.id, o]));
+  const policeOfficers = (b.policeOfficers ?? []).map((bo) => {
+    const ao = aOfficers.get(bo.id);
+    if (!ao) return bo;
+    const snap = ao.dead !== bo.dead || dist3(ao.pos, bo.pos) > 15;
+    return {
+      ...bo,
+      pos: snap ? bo.pos : lerpVec3(ao.pos, bo.pos, t),
+      yaw: snap ? bo.yaw : lerpAngle(ao.yaw, bo.yaw, t),
+    };
+  });
+
+  let timeOfDay = b.timeOfDay ?? a.timeOfDay;
+  if (a.timeOfDay !== undefined && b.timeOfDay !== undefined) {
+    const diff = b.timeOfDay - a.timeOfDay;
+    if (Math.abs(diff) < 0.5) timeOfDay = a.timeOfDay + diff * t;
+  }
+
+  return {
+    tick: b.tick,
+    serverTimeMs: lerp(a.serverTimeMs, b.serverTimeMs, t),
+    players,
+    vehicles,
+    policeOfficers,
+    pickups: b.pickups,
+    missions: b.missions,
+    timeOfDay,
+  };
+}
+
 export class SnapshotBuffer {
   private buffer: TimedSnapshot[] = [];
   private readonly interpDelayMs: number;
@@ -73,76 +134,47 @@ export class SnapshotBuffer {
     }
   }
 
+  private timelineOffset(): number | null {
+    let minOffset = Infinity;
+    let count = 0;
+    for (const e of this.buffer) {
+      if (e.recvTimeMs <= 0) continue;
+      const st = e.snapshot.serverTimeMs;
+      if (!Number.isFinite(st) || st <= 0) continue;
+      minOffset = Math.min(minOffset, e.recvTimeMs - st);
+      count++;
+    }
+    return count > 0 ? minOffset : null;
+  }
+
   sample(renderTimeMs: number): WorldSnapshot | null {
     if (this.buffer.length === 0) return null;
     if (this.buffer.length === 1) return this.buffer[0].snapshot;
 
+    const offset = this.timelineOffset();
+    const localTime = (e: TimedSnapshot): number =>
+      offset === null ? e.recvTimeMs : e.snapshot.serverTimeMs + offset;
+
     const targetTime = renderTimeMs - this.interpDelayMs;
     const last = this.buffer[this.buffer.length - 1];
-    if (targetTime >= last.recvTimeMs) {
+    if (targetTime >= localTime(last)) {
       return last.snapshot;
     }
-    if (targetTime <= this.buffer[0].recvTimeMs) {
+    if (targetTime <= localTime(this.buffer[0])) {
       return this.buffer[0].snapshot;
     }
 
     for (let i = 0; i < this.buffer.length - 1; i++) {
       const a = this.buffer[i];
       const b = this.buffer[i + 1];
-      if (targetTime >= a.recvTimeMs && targetTime <= b.recvTimeMs) {
-        const span = b.recvTimeMs - a.recvTimeMs;
-        const t = span > 0 ? (targetTime - a.recvTimeMs) / span : 0;
-        return this.interpolate(a.snapshot, b.snapshot, t);
+      const ta = localTime(a);
+      const tb = localTime(b);
+      if (targetTime >= ta && targetTime <= tb) {
+        const span = tb - ta;
+        const t = span > 0 ? (targetTime - ta) / span : 0;
+        return interpolateSnapshots(a.snapshot, b.snapshot, t);
       }
     }
     return last.snapshot;
-  }
-
-  private interpolate(a: WorldSnapshot, b: WorldSnapshot, t: number): WorldSnapshot {
-    const aPlayers = new Map(a.players.map((p) => [p.id, p]));
-    const players = b.players.map((bp) => {
-      const ap = aPlayers.get(bp.id);
-      if (!ap) return bp;
-      return {
-        ...bp,
-        pos: lerpVec3(ap.pos, bp.pos, t),
-        yaw: lerpAngle(ap.yaw, bp.yaw, t),
-        speed: lerp(ap.speed, bp.speed, t),
-      };
-    });
-
-    const aVehicles = new Map(a.vehicles.map((v) => [v.id, v]));
-    const vehicles = b.vehicles.map((bv) => {
-      const av = aVehicles.get(bv.id);
-      if (!av) return bv;
-      return {
-        ...bv,
-        pos: lerpVec3(av.pos, bv.pos, t),
-        rot: slerpQuat(av.rot, bv.rot, t),
-        speed: lerp(av.speed, bv.speed, t),
-      };
-    });
-
-    const aOfficers = new Map((a.policeOfficers ?? []).map((o) => [o.id, o]));
-    const policeOfficers = (b.policeOfficers ?? []).map((bo) => {
-      const ao = aOfficers.get(bo.id);
-      if (!ao) return bo;
-      return {
-        ...bo,
-        pos: lerpVec3(ao.pos, bo.pos, t),
-        yaw: lerpAngle(ao.yaw, bo.yaw, t),
-      };
-    });
-
-    return {
-      tick: b.tick,
-      serverTimeMs: lerp(a.serverTimeMs, b.serverTimeMs, t),
-      players,
-      vehicles,
-      policeOfficers,
-      pickups: b.pickups,
-      missions: b.missions,
-      timeOfDay: b.timeOfDay ?? a.timeOfDay,
-    };
   }
 }

@@ -132,7 +132,7 @@ export class CombatSystem {
     for (const p of this.ctx.players.values()) {
       if (p.id === shooter.id || p.dead) continue;
       if (shooter.vehicleId !== null && p.vehicleId === shooter.vehicleId) continue;
-      const t = raySphere(origin, dir, { x: p.pos.x, y: p.pos.y + 0.15, z: p.pos.z }, 0.65);
+      const t = raySphere(origin, dir, { x: p.pos.x, y: p.pos.y + 0.2, z: p.pos.z }, 0.7);
       if (t !== null && t < bestDist) {
         bestDist = t;
         playerId = p.id;
@@ -143,7 +143,7 @@ export class CombatSystem {
 
     for (const o of this.ctx.getOfficers()) {
       if (o.dead) continue;
-      const t = raySphere(origin, dir, { x: o.pos.x, y: o.pos.y + 0.15, z: o.pos.z }, 0.65);
+      const t = raySphere(origin, dir, { x: o.pos.x, y: o.pos.y + 0.2, z: o.pos.z }, 0.7);
       if (t !== null && t < bestDist) {
         bestDist = t;
         officerId = o.id;
@@ -340,6 +340,17 @@ export class CombatSystem {
         this.ramCooldowns.set(key, this.clock + 0.6);
         const dmg = Math.round((v.speed - 6) * 4.5);
         if (dmg > 0) this.applyPlayerDamage(p.id, dmg, v.seats[0] ?? null, 'car');
+      }
+      for (const o of Array.from(this.ctx.getOfficers())) {
+        if (o.dead) continue;
+        const dist = Math.hypot(o.pos.x - tf.pos.x, o.pos.z - tf.pos.z);
+        if (dist > 2.7 || Math.abs(o.pos.y - tf.pos.y) > 2.2) continue;
+        const key = `${v.id}:${o.id}`;
+        const readyAt = this.ramCooldowns.get(key) ?? 0;
+        if (this.clock < readyAt) continue;
+        this.ramCooldowns.set(key, this.clock + 0.6);
+        const dmg = Math.round((v.speed - 6) * 4.5);
+        if (dmg > 0) this.ctx.damageOfficer(o.id, dmg, v.seats[0] ?? null, 'car');
       }
     }
 

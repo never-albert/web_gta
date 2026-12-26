@@ -19,6 +19,7 @@ import { generateCity } from './world/cityGenerator';
 const appEl = document.getElementById('app')!;
 
 let cleanupActiveSession: (() => void) | null = null;
+let sessionStarting = false;
 
 const lobby = new LobbyView(appEl, (req) => {
   void startSession(req);
@@ -29,16 +30,34 @@ function dist3(a: Vec3, b: Vec3): number {
 }
 
 async function startSession(req: LobbyStartRequest): Promise<void> {
+  if (sessionStarting) return;
+  sessionStarting = true;
+  try {
+    await startSessionInner(req);
+  } finally {
+    sessionStarting = false;
+  }
+}
+
+async function startSessionInner(req: LobbyStartRequest): Promise<void> {
   if (cleanupActiveSession) {
     cleanupActiveSession();
     cleanupActiveSession = null;
   }
 
   const transport = new TrysteroTransport(req.roomCode);
-  const session =
-    req.mode === 'create'
-      ? await RoomSession.createHost(req.roomCode, req.playerName, transport)
-      : await RoomSession.joinPeer(req.roomCode, req.playerName, transport);
+  let session: RoomSession;
+  try {
+    session =
+      req.mode === 'create'
+        ? await RoomSession.createHost(req.roomCode, req.playerName, transport)
+        : await RoomSession.joinPeer(req.roomCode, req.playerName, transport);
+  } catch (err) {
+    transport.leave();
+    lobby.setStatus(`Failed to start session: ${err instanceof Error ? err.message : 'unknown error'}`);
+    lobby.show();
+    return;
+  }
 
   const city = generateCity(session.getCitySeed());
   const cityScene = new CityScene(appEl, city);
@@ -74,7 +93,10 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
   const shop = new ShopView(
     appEl,
     (archetype) => session.requestVehicleSpawn(archetype),
-    () => inputMgr.setModalOpen(false),
+    () => {
+      inputMgr.setModalOpen(false);
+      chat.setBlocked(false);
+    },
   );
   const leaderboard = new LeaderboardView(appEl);
 
@@ -82,6 +104,7 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
     onToggleShop: () => {
       shop.toggle();
       inputMgr.setModalOpen(shop.isOpen());
+      chat.setBlocked(shop.isOpen());
     },
     onLeaderboardHeld: (visible) => leaderboard.setVisible(visible),
     onToggleMute: toggleMute,
@@ -93,6 +116,9 @@ async function startSession(req: LobbyStartRequest): Promise<void> {
     (focused) => inputMgr.setChatFocused(focused),
   );
   session.onChat((msg) => chat.addMessage(msg));
+  session.onShopResult((_archetype, result) => {
+    if (shop.isOpen()) shop.showResult(result);
+  });
 
   const unlockAudio = () => audio.unlock();
   window.addEventListener('pointerdown', unlockAudio);

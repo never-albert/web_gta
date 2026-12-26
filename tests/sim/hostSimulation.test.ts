@@ -43,4 +43,16 @@ describe('HostSimulation', () => {
     expect(p1.vehicleId).toBeNull();
     expect(sim.isPointClearOfBuildings(p1.pos.x, p1.pos.y, p1.pos.z, 0.4)).toBe(true);
   });
+
+  it('does not spawn a joining player on top of an existing player after someone leaves', async () => {
+    const sim = await HostSimulation.create(777);
+    sim.addPlayer('p1', 'Alice');
+    sim.addPlayer('p2', 'Bob');
+    sim.removePlayer('p1');
+    sim.addPlayer('p3', 'Cara');
+    const snap = sim.getSnapshot();
+    const p2 = snap.players.find((p) => p.id === 'p2')!;
+    const p3 = snap.players.find((p) => p.id === 'p3')!;
+    expect(Math.hypot(p3.pos.x - p2.pos.x, p3.pos.z - p2.pos.z)).toBeGreaterThan(2.5);
+  });
 });

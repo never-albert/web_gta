@@ -1,4 +1,11 @@
-import type { ChatMessage, PlayerInput, ShopRequest, WorldSnapshot } from '../sim/types';
+import type { ShopPurchaseResult } from '../sim/economySystem';
+import type {
+  ChatMessage,
+  PlayerInput,
+  ShopRequest,
+  VehicleArchetypeId,
+  WorldSnapshot,
+} from '../sim/types';
 
 function finiteOr(val: unknown, fallback: number): number {
   return typeof val === 'number' && Number.isFinite(val) ? val : fallback;
@@ -43,4 +50,17 @@ export function sanitizeShopRequest(raw: unknown): ShopRequest | null {
     return { archetype };
   }
   return null;
+}
+
+export interface ShopResultMsg {
+  archetype: VehicleArchetypeId;
+  result: ShopPurchaseResult;
+}
+
+export function isShopResultMsg(raw: unknown): raw is ShopResultMsg {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const obj = raw as Record<string, unknown>;
+  const result = obj.result;
+  if (typeof result !== 'object' || result === null) return false;
+  return typeof (result as Record<string, unknown>).ok === 'boolean';
 }
