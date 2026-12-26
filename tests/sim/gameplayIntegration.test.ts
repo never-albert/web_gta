@@ -45,7 +45,11 @@ describe('M2/M3 gameplay integration', () => {
     sim.addPlayer('p1', 'Alice');
     sim.teleportPlayerForTest('p1', { x: -29, y: 1, z: 29 });
     sim.setWantedForTest('p1', 3);
-    for (let i = 0; i < 180; i++) sim.tick();
+    for (let i = 0; i < 600; i++) {
+      sim.tick();
+      if ((sim.getSnapshot().policeOfficers ?? []).length > 0) break;
+    }
+    for (let i = 0; i < 60; i++) sim.tick();
     const snap = sim.getSnapshot();
     const p1 = snap.players[0];
     const officers = snap.policeOfficers ?? [];
@@ -62,7 +66,10 @@ describe('M2/M3 gameplay integration', () => {
     const sim = await HostSimulation.create(404);
     sim.addPlayer('p1', 'Alice');
     sim.setWantedForTest('p1', 1);
-    for (let i = 0; i < 150; i++) sim.tick();
+    for (let i = 0; i < 600; i++) {
+      sim.tick();
+      if ((sim.getSnapshot().policeOfficers ?? []).length > 0) break;
+    }
     const officer = sim.getSnapshot().policeOfficers![0];
     expect(officer).toBeDefined();
     const px = officer.pos.x + 8;

@@ -19,15 +19,29 @@ export interface CombatOfficer {
   dead: boolean;
 }
 
+export interface CombatPedestrian {
+  id: string;
+  pos: Vec3;
+  hp: number;
+  dead: boolean;
+}
+
 export interface CombatContext {
   physics: PhysicsWorld;
   players: Map<string, SimPlayer>;
   vehicles: Map<string, SimVehicle>;
   getOfficers: () => CombatOfficer[];
+  getPedestrians?: () => CombatPedestrian[];
   getVehicleIdByCollider: (handle: number) => string | undefined;
   emit: (ev: SimEvent) => void;
   damageOfficer: (
     officerId: string,
+    damage: number,
+    attackerId: string | null,
+    cause: DamageCause,
+  ) => void;
+  damagePedestrian?: (
+    pedestrianId: string,
     damage: number,
     attackerId: string | null,
     cause: DamageCause,
@@ -99,6 +113,8 @@ export class CombatSystem {
         this.applyPlayerDamage(hit.playerId, weapon.damage, shooter.id, weapon.id);
       } else if (hit.officerId) {
         this.ctx.damageOfficer(hit.officerId, weapon.damage, shooter.id, weapon.id);
+      } else if (hit.pedestrianId) {
+        this.ctx.damagePedestrian?.(hit.pedestrianId, weapon.damage, shooter.id, weapon.id);
       } else if (hit.vehicleId) {
         this.applyVehicleDamage(hit.vehicleId, weapon.damage, shooter.id, weapon.id);
       }
@@ -119,7 +135,13 @@ export class CombatSystem {
     origin: Vec3,
     dir: Vec3,
     maxDist: number,
-  ): { point: Vec3; playerId?: string; officerId?: string; vehicleId?: string } {
+  ): {
+    point: Vec3;
+    playerId?: string;
+    officerId?: string;
+    pedestrianId?: string;
+    vehicleId?: string;
+  } {
     const worldHit = this.ctx.physics.castRay(origin, dir, maxDist);
     let bestDist = worldHit.hit ? worldHit.toi : maxDist;
     let vehicleId: string | undefined;
@@ -128,6 +150,7 @@ export class CombatSystem {
     }
     let playerId: string | undefined;
     let officerId: string | undefined;
+    let pedestrianId: string | undefined;
 
     for (const p of this.ctx.players.values()) {
       if (p.id === shooter.id || p.dead) continue;
@@ -137,6 +160,7 @@ export class CombatSystem {
         bestDist = t;
         playerId = p.id;
         officerId = undefined;
+        pedestrianId = undefined;
         vehicleId = undefined;
       }
     }
@@ -148,6 +172,19 @@ export class CombatSystem {
         bestDist = t;
         officerId = o.id;
         playerId = undefined;
+        pedestrianId = undefined;
+        vehicleId = undefined;
+      }
+    }
+
+    for (const ped of this.ctx.getPedestrians?.() ?? []) {
+      if (ped.dead) continue;
+      const t = raySphere(origin, dir, { x: ped.pos.x, y: ped.pos.y + 0.2, z: ped.pos.z }, 0.7);
+      if (t !== null && t < bestDist) {
+        bestDist = t;
+        pedestrianId = ped.id;
+        playerId = undefined;
+        officerId = undefined;
         vehicleId = undefined;
       }
     }
@@ -160,6 +197,7 @@ export class CombatSystem {
       },
       playerId,
       officerId,
+      pedestrianId,
       vehicleId,
     };
   }
@@ -200,6 +238,7 @@ export class CombatSystem {
       remaining -= absorbed;
     }
     victim.hp = Math.max(0, victim.hp - remaining);
+    victim.lastDamageAt = this.clock;
     const attacker = attackerId ? this.ctx.players.get(attackerId) : undefined;
     const isSelf = attackerId !== null && attackerId === victimId;
 
@@ -318,6 +357,14 @@ export class CombatSystem {
         if (dist >= EXPLOSION_RADIUS) continue;
         const dmg = EXPLOSION_DAMAGE * Math.max(0, 1 - dist / EXPLOSION_RADIUS);
         if (dmg > 0) this.ctx.damageOfficer(o.id, dmg, attackerId, 'explosion');
+      }
+
+      for (const ped of Array.from(this.ctx.getPedestrians?.() ?? [])) {
+        if (ped.dead) continue;
+        const dist = Math.hypot(ped.pos.x - center.x, ped.pos.y - center.y, ped.pos.z - center.z);
+        if (dist >= EXPLOSION_RADIUS) continue;
+        const dmg = EXPLOSION_DAMAGE * Math.max(0, 1 - dist / EXPLOSION_RADIUS);
+        if (dmg > 0) this.ctx.damagePedestrian?.(ped.id, dmg, attackerId, 'explosion');
       }
 
       this.ctx.onVehicleExploded(vehicleId, attackerId);

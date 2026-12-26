@@ -307,6 +307,18 @@ export class AudioEngine {
     }
   }
 
+  playRobbery(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    try {
+      this.playTone(ctx, 'square', 660, 660, 0.09, 0.12);
+      this.playTone(ctx, 'square', 880, 880, 0.09, 0.12, 0.1);
+      this.playTone(ctx, 'sine', 1318.5, 1318.5, 0.22, 0.12, 0.22);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
   playCrash(distance: number): void {
     const ctx = this.ready();
     if (!ctx) return;

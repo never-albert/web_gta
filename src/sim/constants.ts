@@ -31,6 +31,28 @@ export const OFFICER_DESPAWN_S = 10;
 export const WANTED_MAX_STARS = 5;
 export const WANTED_DECAY_S = 20;
 export const WANTED_POLICE_RADIUS = 45;
+export const POLICE_RESPONSE_DELAY_BY_STARS = [0, 6.5, 5.5, 4.5, 3.5, 2.5];
+export const POLICE_SPAWN_MIN_DIST = 95;
+export const POLICE_SPAWN_MAX_DIST = 150;
+export const POLICE_SPAWN_INTERVAL_S = 2.2;
+export const POLICE_OFFICER_RANGE = 24;
+export const POLICE_OFFICER_DAMAGE = 10;
+
+export const PEDESTRIANS_PER_BLOCK = 4;
+export const PEDESTRIAN_HP = 40;
+export const PEDESTRIAN_RESPAWN_S = 12;
+export const PEDESTRIAN_PANIC_S = 5;
+export const PEDESTRIAN_ALERT_RADIUS = 28;
+export const PEDESTRIAN_FLEE_SPEED = 4.6;
+
+export const STORE_ROBBERY_RADIUS = 3.0;
+export const STORE_ROBBERY_TIME_S = 3.0;
+export const STORE_ROBBERY_REWARD = 250;
+export const STORE_ROBBERY_COOLDOWN_S = 45;
+export const STORE_ROBBERY_STARS = 2;
+
+export const HEALTH_REGEN_DELAY_S = 6;
+export const HEALTH_REGEN_PER_S = 2;
 
 export const DAY_LENGTH_S = 300;
 export const START_TIME_OF_DAY = 0.16;

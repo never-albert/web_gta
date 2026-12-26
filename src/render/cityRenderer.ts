@@ -8,12 +8,22 @@ import {
 } from '../sim/constants';
 import type { BuildingDef, CityData } from '../world/cityGenerator';
 import { collectWorldProps } from '../world/props';
+import type { StoreState } from '../sim/types';
 
 interface PropMeshEntry {
   root: THREE.Group;
   knocked: boolean;
   fallProgress: number;
   fallAxis: THREE.Vector3;
+}
+
+interface StoreMarkerEntry {
+  ring: THREE.Mesh;
+  beam: THREE.Mesh;
+  sprite: THREE.Sprite;
+  ringMat: THREE.MeshBasicMaterial;
+  beamMat: THREE.MeshBasicMaterial;
+  spriteMat: THREE.SpriteMaterial;
 }
 
 function createSkyTexture(): THREE.CanvasTexture {
@@ -197,6 +207,30 @@ function createSignTexture(text: string, bgHex: number): THREE.CanvasTexture {
   return tex;
 }
 
+function createStoreSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 112, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 62px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('24/7', 128, 52);
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('MART', 128, 98);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createHelipadTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -239,6 +273,8 @@ export class CityScene {
   private lastTimeOfDay = -1;
   private propMeshes = new Map<string, PropMeshEntry>();
   private propsSynced = false;
+  private storeMarkers = new Map<string, StoreMarkerEntry>();
+  private storeMarkerTime = 0;
 
   constructor(container: HTMLElement, city: CityData) {
     this.container = container;
@@ -266,6 +302,81 @@ export class CityScene {
     this.buildParks(city);
     this.buildRamps(city);
     this.buildWorldProps(city);
+    this.buildStores(city);
+  }
+
+  private buildStores(city: CityData): void {
+    const stores = city.stores ?? [];
+    if (stores.length === 0) return;
+    const ringGeo = new THREE.RingGeometry(1.5, 1.9, 28);
+    const beamGeo = new THREE.CylinderGeometry(0.9, 0.9, 5, 12, 1, true);
+    const signTex = createStoreSignTexture();
+    this.disposables.push(ringGeo, beamGeo, signTex);
+
+    for (const store of stores) {
+      const group = new THREE.Group();
+      group.position.set(store.x, 0, store.z);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.16;
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 2.6;
+
+      const spriteMat = new THREE.SpriteMaterial({
+        map: signTex,
+        transparent: true,
+        depthWrite: false,
+        color: 0x22c55e,
+      });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(3.4, 1.7, 1);
+      sprite.position.y = 3.9;
+
+      group.add(ring, beam, sprite);
+      this.scene.add(group);
+      this.disposables.push(ringMat, beamMat, spriteMat);
+      this.storeMarkers.set(store.id, { ring, beam, sprite, ringMat, beamMat, spriteMat });
+    }
+  }
+
+  updateStores(stores: readonly StoreState[], dt: number): void {
+    this.storeMarkerTime += dt;
+    for (const state of stores) {
+      const marker = this.storeMarkers.get(state.id);
+      if (!marker) continue;
+      let color = 0x22c55e;
+      let beamOpacity = 0.16;
+      if (state.robberyPlayerId !== null) {
+        color = 0xfacc15;
+        beamOpacity = 0.26;
+      } else if (state.cooldown > 0) {
+        color = 0x64748b;
+        beamOpacity = 0.05;
+      }
+      marker.ringMat.color.setHex(color);
+      marker.beamMat.color.setHex(color);
+      marker.beamMat.opacity = beamOpacity;
+      marker.spriteMat.color.setHex(color);
+      const pulse = 1 + Math.sin(this.storeMarkerTime * 4) * 0.08;
+      marker.ring.scale.setScalar(pulse);
+      marker.sprite.position.y = 3.9 + Math.sin(this.storeMarkerTime * 2.2) * 0.12;
+    }
   }
 
   private setupSkyAndLights(): void {
@@ -1163,6 +1274,7 @@ export class CityScene {
   dispose(): void {
     for (const d of this.disposables) d.dispose();
     this.propMeshes.clear();
+    this.storeMarkers.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

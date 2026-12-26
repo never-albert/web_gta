@@ -30,7 +30,10 @@ describe('Host Police AI', () => {
     const sim = await HostSimulation.create(404);
     sim.addPlayer('p1', 'Alice');
     sim.setWantedForTest('p1', 1);
-    for (let i = 0; i < 90; i++) sim.tick();
+    for (let i = 0; i < 300; i++) {
+      sim.tick();
+      if (sim.getSnapshot().vehicles.some((v) => v.archetype === 'police')) break;
+    }
 
     const cruiser = sim.getSnapshot().vehicles.find((v) => v.archetype === 'police')!;
     expect(cruiser).toBeDefined();

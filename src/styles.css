@@ -229,6 +229,69 @@ button {
   z-index: 20;
 }
 
+.robbery-progress {
+  position: fixed;
+  bottom: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280px;
+  height: 22px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #facc15;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 21;
+}
+
+.robbery-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  transition: width 0.08s linear;
+}
+
+.robbery-progress-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.hud-toast {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #facc15;
+  color: #fde047;
+  font-weight: 700;
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 40;
+  animation: toast-in 0.2s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .chat-box {
   position: fixed;
   bottom: 16px;

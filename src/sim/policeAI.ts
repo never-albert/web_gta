@@ -1,7 +1,13 @@
 import {
   MAX_POLICE_UNITS,
   OFFICER_DESPAWN_S,
+  POLICE_OFFICER_DAMAGE,
   POLICE_OFFICER_HP,
+  POLICE_OFFICER_RANGE,
+  POLICE_RESPONSE_DELAY_BY_STARS,
+  POLICE_SPAWN_INTERVAL_S,
+  POLICE_SPAWN_MAX_DIST,
+  POLICE_SPAWN_MIN_DIST,
   POLICE_TAKEDOWN_REWARD,
 } from './constants';
 import { weaponLabelForCause, type CombatSystem } from './combatSystem';
@@ -70,6 +76,7 @@ export class PoliceAI {
   private brains = new Map<string, CruiserBrain>();
   private fireTimers = new Map<string, number>();
   private spawnTimer = 0;
+  private alertTimer = -1;
   private officerSeq = 0;
 
   constructor(ctx: PoliceAIContext) {
@@ -146,6 +153,14 @@ export class PoliceAI {
     const targetCruisers = maxWanted >= 4 ? 3 : maxWanted >= 2 ? 2 : 1;
     const targetOfficers = maxWanted >= 5 ? 3 : maxWanted >= 3 ? 2 : 1;
 
+    if (this.alertTimer < 0) {
+      const stars = Math.max(1, Math.min(5, maxWanted));
+      this.alertTimer = POLICE_RESPONSE_DELAY_BY_STARS[stars] ?? 4.5;
+    }
+    if (this.alertTimer > 0) {
+      this.alertTimer = Math.max(0, this.alertTimer - dt);
+    }
+
     for (const id of Array.from(this.brains.keys())) {
       const v = this.ctx.vehicles.get(id);
       if (!v || !v.aiControlled) this.brains.delete(id);
@@ -155,7 +170,12 @@ export class PoliceAI {
     const activeCruisers = this.brains.size;
 
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && activeCruisers < targetCruisers && totalUnits < MAX_POLICE_UNITS) {
+    if (
+      this.alertTimer <= 0 &&
+      this.spawnTimer <= 0 &&
+      activeCruisers < targetCruisers &&
+      totalUnits < MAX_POLICE_UNITS
+    ) {
       const spawnTarget = this.pickSpawnTarget(wantedPlayers);
       if (spawnTarget) {
         const node = this.findSpawnNode(spawnTarget.pos);
@@ -175,7 +195,7 @@ export class PoliceAI {
             reverseTimer: 0,
             input: { throttle: 0, steer: 0, handbrake: false },
           });
-          this.spawnTimer = 0.75;
+          this.spawnTimer = POLICE_SPAWN_INTERVAL_S;
         }
       }
     }
@@ -362,7 +382,12 @@ export class PoliceAI {
 
       const ft = Math.max(0, (this.fireTimers.get(o.id) ?? 0) - dt);
       this.fireTimers.set(o.id, ft);
-      if (ft <= 0 && dist <= 30 && target.vehicleId === null && this.hasLineOfSight(o, target)) {
+      if (
+        ft <= 0 &&
+        dist <= POLICE_OFFICER_RANGE &&
+        target.vehicleId === null &&
+        this.hasLineOfSight(o, target)
+      ) {
         this.fireTimers.set(o.id, interval);
         const from: Vec3 = { x: o.pos.x, y: o.pos.y + 0.6, z: o.pos.z };
         const to: Vec3 = { x: target.pos.x, y: target.pos.y + 0.25, z: target.pos.z };
@@ -374,7 +399,7 @@ export class PoliceAI {
           to,
           tracers: [to],
         });
-        this.ctx.combat.applyPlayerDamage(target.id, 12, null, 'pistol');
+        this.ctx.combat.applyPlayerDamage(target.id, POLICE_OFFICER_DAMAGE, null, 'pistol');
       }
     }
   }
@@ -460,22 +485,25 @@ export class PoliceAI {
     const distTo = (n: RoadNode) => Math.hypot(n.x - targetPos.x, n.z - targetPos.z);
     const inRange = nodes.filter((n) => {
       const d = distTo(n);
-      return d >= 50 && d <= 85;
+      return d >= POLICE_SPAWN_MIN_DIST && d <= POLICE_SPAWN_MAX_DIST;
     });
     let pool: RoadNode[];
     if (inRange.length > 0) {
       pool = inRange;
     } else {
-      const outside = nodes.filter((n) => distTo(n) >= 40).sort((a, b) => distTo(a) - distTo(b));
+      const outside = nodes
+        .filter((n) => distTo(n) >= POLICE_SPAWN_MIN_DIST - 15)
+        .sort((a, b) => distTo(a) - distTo(b));
       pool =
         outside.length > 0
           ? outside.slice(0, 8)
-          : [...nodes].sort((a, b) => distTo(a) - distTo(b)).slice(0, 8);
+          : [...nodes].sort((a, b) => distTo(b) - distTo(a)).slice(0, 8);
     }
     for (const n of pool) {
       if (this.isNodeFree(n.x, n.z)) return n;
     }
-    for (const n of nodes) {
+    const sorted = [...nodes].sort((a, b) => distTo(b) - distTo(a));
+    for (const n of sorted) {
       if (this.isNodeFree(n.x, n.z)) return n;
     }
     return null;
@@ -513,5 +541,6 @@ export class PoliceAI {
     this.officers.length = 0;
     this.fireTimers.clear();
     this.spawnTimer = 0;
+    this.alertTimer = -1;
   }
 }

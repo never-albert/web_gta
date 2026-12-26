@@ -203,16 +203,27 @@ function rotateByQuat(v: Vec3, q: Quat): Vec3 {
 const VEHICLE_HALF_WIDTH = 1.0;
 const VEHICLE_HALF_LENGTH = 2.1;
 
-export function vehicleOverlapsProp(pos: Vec3, rot: Quat, prop: WorldPropDef): boolean {
-  if (pos.y - 0.6 > prop.height) return false;
-  const dx = prop.x - pos.x;
-  const dz = prop.z - pos.z;
+export function vehicleOverlapsCircle(
+  pos: Vec3,
+  rot: Quat,
+  x: number,
+  z: number,
+  radius: number,
+  height = 2,
+): boolean {
+  if (pos.y - 0.6 > height) return false;
+  const dx = x - pos.x;
+  const dz = z - pos.z;
   if (Math.abs(dx) > 4.5 || Math.abs(dz) > 4.5) return false;
   const local = rotateByQuat({ x: dx, y: 0, z: dz }, { x: -rot.x, y: -rot.y, z: -rot.z, w: rot.w });
   const clampedX = Math.max(-VEHICLE_HALF_WIDTH, Math.min(VEHICLE_HALF_WIDTH, local.x));
   const clampedZ = Math.max(-VEHICLE_HALF_LENGTH, Math.min(VEHICLE_HALF_LENGTH, local.z));
   const dist = Math.hypot(local.x - clampedX, local.z - clampedZ);
-  return dist <= prop.radius + 0.05;
+  return dist <= radius + 0.05;
+}
+
+export function vehicleOverlapsProp(pos: Vec3, rot: Quat, prop: WorldPropDef): boolean {
+  return vehicleOverlapsCircle(pos, rot, prop.x, prop.z, prop.radius, prop.height);
 }
 
 export function isPointClearOfProps(

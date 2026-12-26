@@ -1,7 +1,13 @@
 import { WANTED_DECAY_S, WANTED_MAX_STARS, WANTED_POLICE_RADIUS } from './constants';
 import type { Vec3 } from './types';
 
-export type CrimeType = 'assault' | 'murder' | 'police_car_theft' | 'police_kill';
+export type CrimeType =
+  | 'assault'
+  | 'murder'
+  | 'police_car_theft'
+  | 'police_kill'
+  | 'store_robbery'
+  | 'pedestrian_kill';
 
 export interface WantedState {
   stars: number;
@@ -34,6 +40,12 @@ export class WantedSystem {
         next = state.stars + 2;
         break;
       case 'police_kill':
+        next = state.stars + 1;
+        break;
+      case 'store_robbery':
+        next = state.stars + 2;
+        break;
+      case 'pedestrian_kill':
         next = state.stars + 1;
         break;
     }

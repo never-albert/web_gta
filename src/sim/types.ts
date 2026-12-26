@@ -115,6 +115,26 @@ export interface PoliceOfficerState {
   deadTimer: number;
 }
 
+export type PedestrianStateKind = 'walk' | 'flee' | 'dead';
+
+export interface PedestrianState {
+  id: string;
+  pos: Vec3;
+  yaw: number;
+  state: PedestrianStateKind;
+  color: number;
+}
+
+export interface StoreState {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  cooldown: number;
+  robberyProgress: number;
+  robberyPlayerId: string | null;
+}
+
 export interface WorldSnapshot {
   tick: number;
   serverTimeMs: number;
@@ -125,6 +145,8 @@ export interface WorldSnapshot {
   missions?: PlayerMissionState[];
   timeOfDay?: number;
   knockedProps?: string[];
+  pedestrians?: PedestrianState[];
+  stores?: StoreState[];
 }
 
 export interface GunshotEvent {
@@ -174,13 +196,23 @@ export interface PropBreakEvent {
   pos: Vec3;
 }
 
+export interface StoreRobberyEvent {
+  type: 'store_robbery';
+  playerId: string;
+  playerName: string;
+  storeId: string;
+  storeName: string;
+  reward: number;
+}
+
 export type SimEvent =
   | GunshotEvent
   | ExplosionEvent
   | KillfeedEvent
   | MissionEvent
   | PickupEvent
-  | PropBreakEvent;
+  | PropBreakEvent
+  | StoreRobberyEvent;
 
 export interface ShopRequest {
   archetype: VehicleArchetypeId;

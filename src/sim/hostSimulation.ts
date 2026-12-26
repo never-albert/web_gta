@@ -3,19 +3,24 @@ import {
   DT,
   ENTER_VEHICLE_RADIUS,
   EVASION_REWARD,
+  HEALTH_REGEN_DELAY_S,
+  HEALTH_REGEN_PER_S,
+  PEDESTRIAN_ALERT_RADIUS,
   PLAYER_SPEEDS,
   STARTING_CASH,
   START_TIME_OF_DAY,
   VEHICLE_ARCHETYPES,
   WORLD_HALF_EXTENT,
 } from './constants';
-import { CombatSystem, type CombatContext } from './combatSystem';
+import { CombatSystem, weaponLabelForCause, type CombatContext } from './combatSystem';
 import { EconomySystem, type ShopPurchaseResult } from './economySystem';
 import { MissionSystem } from './missionSystem';
+import { PedestrianSystem } from './pedestrianSystem';
 import { PhysicsWorld } from './physicsWorld';
 import { createPickupSpawns, PickupSystem } from './pickupSystem';
 import { PoliceAI } from './policeAI';
 import { PropSystem } from './propSystem';
+import { StoreSystem } from './storeSystem';
 import { applyArcadeVehicleControl } from './vehiclePhysics';
 import { WantedSystem } from './wantedSystem';
 import {
@@ -91,6 +96,8 @@ export class HostSimulation {
   private readonly combat: CombatSystem;
   private readonly policeAI: PoliceAI;
   private readonly props: PropSystem;
+  private readonly stores: StoreSystem;
+  private readonly pedestrians: PedestrianSystem;
   private readonly combatRng: () => number;
   private readonly respawnRng: () => number;
   private events: SimEvent[] = [];
@@ -110,6 +117,22 @@ export class HostSimulation {
     );
     this.missions = new MissionSystem(city);
     this.props = new PropSystem(city);
+    this.stores = new StoreSystem(city);
+    this.pedestrians = new PedestrianSystem(city, physics, (ped, attackerId, cause) => {
+      if (!attackerId) return;
+      const attacker = this.players.get(attackerId);
+      if (!attacker) return;
+      if (!attacker.dead) this.wanted.recordCrime(attackerId, 'pedestrian_kill');
+      this.events.push({
+        type: 'killfeed',
+        killerId: attacker.id,
+        killerName: attacker.name,
+        victimId: null,
+        victimName: 'Pedestrian',
+        weaponLabel: weaponLabelForCause(cause),
+      });
+      void ped;
+    });
     this.combat = new CombatSystem(this.createCombatContext());
     this.policeAI = new PoliceAI({
       city,
@@ -140,12 +163,15 @@ export class HostSimulation {
       players: this.players,
       vehicles: this.vehicles,
       getOfficers: () => this.policeAI.getOfficers(),
+      getPedestrians: () => this.pedestrians.getCombatPedestrians(),
       getVehicleIdByCollider: (handle) => this.physics.getVehicleIdByCollider(handle),
       emit: (ev) => {
         this.events.push(ev);
       },
       damageOfficer: (officerId, damage, attackerId, cause) =>
         this.policeAI.damageOfficer(officerId, damage, attackerId, cause),
+      damagePedestrian: (pedestrianId, damage, attackerId, cause) =>
+        this.pedestrians.damagePedestrian(pedestrianId, damage, attackerId, cause),
       onPlayerHit: (_victimId, attackerId, _cause) => {
         const attacker = this.players.get(attackerId);
         if (attacker && !attacker.dead) this.wanted.recordCrime(attackerId, 'assault');
@@ -368,6 +394,7 @@ export class HostSimulation {
 
   tick(dt: number = DT): void {
     this.tickCount++;
+    const eventStart = this.events.length;
     this.combat.processExplosions();
     const sortedIds = Array.from(this.players.keys()).sort();
 
@@ -379,7 +406,7 @@ export class HostSimulation {
       if (p.dead || !interactPressed) continue;
       if (p.vehicleId !== null) {
         this.tryExitVehicle(p);
-      } else {
+      } else if (!this.stores.isPlayerInStoreZone(p)) {
         this.tryEnterNearestVehicle(p);
       }
     }
@@ -465,6 +492,7 @@ export class HostSimulation {
     this.props.tick(this.vehicles, this.physics, (ev) => {
       this.events.push(ev);
     });
+    this.pedestrians.tick(dt, this.vehicles, this.physics);
     this.policeAI.postPhysics(dt);
     this.combat.tick(dt);
     this.combat.processExplosions();
@@ -492,6 +520,29 @@ export class HostSimulation {
     this.missions.tick(dt, this.players, (ev) => {
       this.events.push(ev);
     });
+    this.stores.tick(dt, this.players, (ev) => {
+      this.events.push(ev);
+      const p = this.players.get(ev.playerId);
+      if (p && !p.dead) this.wanted.recordCrime(ev.playerId, 'store_robbery');
+    });
+
+    const nowSec = this.tickCount * DT;
+    for (const p of this.players.values()) {
+      if (p.dead || p.hp >= 100) continue;
+      if (nowSec - (p.lastDamageAt ?? -999) > HEALTH_REGEN_DELAY_S) {
+        p.hp = Math.min(100, p.hp + HEALTH_REGEN_PER_S * dt);
+      }
+    }
+
+    for (let i = eventStart; i < this.events.length; i++) {
+      const ev = this.events[i];
+      if (ev.type === 'gunshot') {
+        this.pedestrians.alert(ev.from, PEDESTRIAN_ALERT_RADIUS);
+      } else if (ev.type === 'explosion') {
+        this.pedestrians.alert(ev.pos, 40);
+      }
+    }
+
     this.timeOfDay = (this.timeOfDay + dt / DAY_LENGTH_S) % 1;
   }
 
@@ -763,6 +814,8 @@ export class HostSimulation {
       missions,
       timeOfDay: this.timeOfDay,
       knockedProps: this.props.getKnockedIds(),
+      pedestrians: this.pedestrians.getPedestrians(),
+      stores: this.stores.getStores(),
     };
   }
 }

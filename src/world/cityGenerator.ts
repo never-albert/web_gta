@@ -89,6 +89,14 @@ export interface VehicleSpawnPoint extends SpawnPoint {
   archetype: VehicleArchetypeId;
 }
 
+export interface StoreDef {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 export interface CityData {
   seed: number;
   blocks: BlockMeta[];
@@ -100,6 +108,7 @@ export interface CityData {
   roadNodes: RoadNode[];
   playerSpawns: SpawnPoint[];
   vehicleSpawns: VehicleSpawnPoint[];
+  stores?: StoreDef[];
 }
 
 const DOWNTOWN_COLORS = [0x94a3b8, 0xcbd5e1, 0x7dd3fc, 0xe2e8f0, 0xa5b4fc, 0xfde68a];
@@ -108,7 +117,7 @@ const HOUSE_COLORS = [0xfef3c7, 0xfde2e4, 0xd8f3dc, 0xe0f2fe, 0xffe4c4, 0xf3e8ff
 const HOUSE_ROOF_COLORS = [0xb45309, 0x991b1b, 0x7c2d12, 0x475569];
 const CONTAINER_COLORS = [0xdc2626, 0x2563eb, 0x16a34a, 0xea580c, 0xca8a04];
 const UMBRELLA_COLORS = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899, 0x10b981];
-const SHOP_SIGNS = ['24/7 MART', 'SUNSET CAFE', 'VICE AUTO', 'PIZZA PALACE', 'PALM MOTEL', 'SURF SHOP'];
+const SHOP_SIGNS = ['SUNSET CAFE', 'VICE AUTO', 'PIZZA PALACE', 'PALM MOTEL', 'SURF SHOP', 'TACO STAND'];
 
 function getDistrict(row: number, col: number): DistrictType {
   // East coast (col === 3): sunny beach & boardwalk
@@ -151,6 +160,7 @@ export function generateCity(seed: number): CityData {
   const parks: ParkDef[] = [];
   const ramps: RampDef[] = [];
   const props: StreetPropDef[] = [];
+  const stores: StoreDef[] = [];
 
   const beachPalms: BeachZoneDef['palms'] = [];
   const beachUmbrellas: BeachZoneDef['umbrellas'] = [];
@@ -189,7 +199,7 @@ export function generateCity(seed: number): CityData {
           lifeguardTowers.push({ x: centerX + 12, z: centerZ });
         }
         if (row === 1) {
-          // Small beachside surf pavilion
+          // Small beachside 24/7 surf pavilion
           buildings.push({
             id: `b_beach_${blockIdx}`,
             x: centerX - 13,
@@ -198,10 +208,17 @@ export function generateCity(seed: number): CityData {
             depth: 14,
             height: 10,
             color: 0xfef08a,
-            accentColor: 0x06b6d4,
+            accentColor: 0x16a34a,
             style: 'pavilion',
             hasRoofAc: false,
-            signText: 'BEACH CLUB',
+            signText: '24/7 MART',
+          });
+          stores.push({
+            id: `store_beach_${blockIdx}`,
+            name: '24/7 Beach Mart',
+            x: centerX - 13,
+            z: centerZ + 9.5,
+            yaw: 0,
           });
         }
         if (row === 2) {
@@ -305,6 +322,7 @@ export function generateCity(seed: number): CityData {
         ];
         for (let s = 0; s < 3; s++) {
           const lot = subLots[s];
+          const isStore = s === 2;
           buildings.push({
             id: `b_${blockIdx}_${s}`,
             x: centerX + lot.dx,
@@ -313,12 +331,19 @@ export function generateCity(seed: number): CityData {
             depth: 12 + rand() * 4,
             height: 10 + rand() * 7,
             color: COMMERCIAL_COLORS[Math.floor(rand() * COMMERCIAL_COLORS.length)],
-            accentColor: 0xf43f5e,
+            accentColor: isStore ? 0x16a34a : 0xf43f5e,
             style: 'commercial',
             hasRoofAc: rand() > 0.35,
-            signText: SHOP_SIGNS[Math.floor(rand() * SHOP_SIGNS.length)],
+            signText: isStore ? '24/7 MART' : SHOP_SIGNS[Math.floor(rand() * SHOP_SIGNS.length)],
           });
         }
+        stores.push({
+          id: `store_${blockIdx}`,
+          name: '24/7 Mart',
+          x: centerX - 10.5,
+          z: centerZ + 20.5,
+          yaw: 0,
+        });
         // Small palm pocket park on the 4th corner
         if (row === 3 && col === 2) {
           parks.push({
@@ -484,5 +509,6 @@ export function generateCity(seed: number): CityData {
     roadNodes,
     playerSpawns,
     vehicleSpawns,
+    stores,
   };
 }

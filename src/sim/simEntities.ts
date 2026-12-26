@@ -17,6 +17,7 @@ export interface SimPlayer {
   armor: number;
   velY: number;
   grounded: boolean;
+  lastDamageAt?: number;
 }
 
 export interface SimVehicle {

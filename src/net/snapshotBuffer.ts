@@ -101,6 +101,18 @@ export function interpolateSnapshots(a: WorldSnapshot, b: WorldSnapshot, t: numb
     };
   });
 
+  const aPedestrians = new Map((a.pedestrians ?? []).map((p) => [p.id, p]));
+  const pedestrians = (b.pedestrians ?? []).map((bp) => {
+    const ap = aPedestrians.get(bp.id);
+    if (!ap) return bp;
+    const snap = ap.state !== bp.state || dist3(ap.pos, bp.pos) > 10;
+    return {
+      ...bp,
+      pos: snap ? bp.pos : lerpVec3(ap.pos, bp.pos, t),
+      yaw: snap ? bp.yaw : lerpAngle(ap.yaw, bp.yaw, t),
+    };
+  });
+
   let timeOfDay = b.timeOfDay ?? a.timeOfDay;
   if (a.timeOfDay !== undefined && b.timeOfDay !== undefined) {
     const diff = b.timeOfDay - a.timeOfDay;
@@ -117,6 +129,8 @@ export function interpolateSnapshots(a: WorldSnapshot, b: WorldSnapshot, t: numb
     missions: b.missions,
     timeOfDay,
     knockedProps: b.knockedProps ?? a.knockedProps,
+    pedestrians,
+    stores: b.stores ?? a.stores,
   };
 }
 

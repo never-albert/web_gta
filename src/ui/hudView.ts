@@ -1,4 +1,9 @@
-import { ENTER_VEHICLE_RADIUS, VEHICLE_ARCHETYPES } from '../sim/constants';
+import {
+  ENTER_VEHICLE_RADIUS,
+  STORE_ROBBERY_RADIUS,
+  STORE_ROBBERY_TIME_S,
+  VEHICLE_ARCHETYPES,
+} from '../sim/constants';
 import type { KillfeedEvent, WorldSnapshot } from '../sim/types';
 import { WEAPONS, WEAPON_ORDER } from '../sim/weapons';
 
@@ -41,6 +46,11 @@ export class HudView {
   private missionObjective: HTMLElement;
   private missionTimer: HTMLElement;
   private missionReward: HTMLElement;
+  private progressEl: HTMLElement;
+  private progressFill: HTMLElement;
+  private progressText: HTMLElement;
+  private toastEl: HTMLElement;
+  private toastTimer: number | null = null;
   private killfeed: KillfeedEntry[] = [];
 
   constructor(
@@ -75,6 +85,11 @@ export class HudView {
       </div>
       <div id="hud-crosshair" class="crosshair">+</div>
       <div id="hud-interact" class="interact-prompt" style="display:none"></div>
+      <div id="hud-progress" class="robbery-progress" style="display:none">
+        <div id="hud-progress-fill" class="robbery-progress-fill"></div>
+        <span id="hud-progress-text" class="robbery-progress-text"></span>
+      </div>
+      <div id="hud-toast" class="hud-toast" style="display:none"></div>
       <div id="hud-mission" class="mission-panel" style="display:none">
         <div id="mission-title" class="mission-title"></div>
         <div id="mission-objective" class="mission-objective"></div>
@@ -126,6 +141,10 @@ export class HudView {
     this.missionObjective = this.el.querySelector('#mission-objective')!;
     this.missionTimer = this.el.querySelector('#mission-timer')!;
     this.missionReward = this.el.querySelector('#mission-reward')!;
+    this.progressEl = this.el.querySelector('#hud-progress')!;
+    this.progressFill = this.el.querySelector('#hud-progress-fill')!;
+    this.progressText = this.el.querySelector('#hud-progress-text')!;
+    this.toastEl = this.el.querySelector('#hud-toast')!;
 
     this.el.querySelector('#btn-copy-link')!.addEventListener('click', () => {
       void navigator.clipboard?.writeText(window.location.href);
@@ -143,6 +162,16 @@ export class HudView {
 
   setVolume(volume: number): void {
     this.volumeSlider.value = String(Math.round(Math.max(0, Math.min(1, volume)) * 100));
+  }
+
+  showToast(text: string, durationMs = 2800): void {
+    this.toastEl.textContent = text;
+    this.toastEl.style.display = 'block';
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.style.display = 'none';
+      this.toastTimer = null;
+    }, durationMs);
   }
 
   addKillfeed(ev: KillfeedEvent): void {
@@ -223,12 +252,26 @@ export class HudView {
       : `${local.ammo} / ${weapon.magSize}`;
     this.ammoEl.className = local.reloading ? 'weapon-ammo reloading' : 'weapon-ammo';
 
+    const stores = snapshot.stores ?? [];
+    const robbing = stores.find(
+      (s) => s.robberyPlayerId === localPlayerId && s.robberyProgress > 0,
+    );
+    if (robbing && !local.dead) {
+      const pct = Math.min(100, (robbing.robberyProgress / STORE_ROBBERY_TIME_S) * 100);
+      this.progressEl.style.display = 'block';
+      this.progressFill.style.width = `${pct}%`;
+      this.progressText.textContent = `Robbing ${robbing.name}... ${Math.round(pct)}%`;
+    } else {
+      this.progressEl.style.display = 'none';
+    }
+
     if (local.dead) {
       this.wastedEl.style.display = 'flex';
       this.respawnEl.textContent = `Respawning in ${Math.max(0, local.respawnTimer).toFixed(1)}s`;
       this.crosshairEl.style.display = 'none';
       this.speedEl.style.display = 'none';
       this.interactEl.style.display = 'none';
+      this.progressEl.style.display = 'none';
       return;
     }
     this.wastedEl.style.display = 'none';
@@ -241,22 +284,38 @@ export class HudView {
       this.interactEl.style.display = 'block';
       this.interactEl.textContent = '[F] Exit Vehicle';
     } else {
-      let nearestLabel: string | null = null;
-      let bestDist = ENTER_VEHICLE_RADIUS;
-      for (const v of snapshot.vehicles) {
-        if (v.burned) continue;
-        if (v.seats[0] !== null && v.seats[1] !== null) continue;
-        const d = Math.hypot(v.pos.x - local.pos.x, v.pos.z - local.pos.z);
-        if (d <= bestDist) {
-          bestDist = d;
-          nearestLabel = VEHICLE_ARCHETYPES[v.archetype].label;
-        }
-      }
-      if (nearestLabel) {
+      const nearStore = stores.find(
+        (s) => Math.hypot(s.x - local.pos.x, s.z - local.pos.z) <= STORE_ROBBERY_RADIUS,
+      );
+      if (nearStore) {
         this.interactEl.style.display = 'block';
-        this.interactEl.textContent = `[F] Enter ${nearestLabel}`;
+        if (nearStore.cooldown > 0) {
+          this.interactEl.textContent = `${nearStore.name} restocking (${Math.ceil(nearStore.cooldown)}s)`;
+        } else if (nearStore.robberyPlayerId === localPlayerId) {
+          this.interactEl.textContent = `Robbing ${nearStore.name}...`;
+        } else if (nearStore.robberyPlayerId !== null) {
+          this.interactEl.textContent = `${nearStore.name} is being robbed`;
+        } else {
+          this.interactEl.textContent = `[F] Hold to rob ${nearStore.name}`;
+        }
       } else {
-        this.interactEl.style.display = 'none';
+        let nearestLabel: string | null = null;
+        let bestDist = ENTER_VEHICLE_RADIUS;
+        for (const v of snapshot.vehicles) {
+          if (v.burned) continue;
+          if (v.seats[0] !== null && v.seats[1] !== null) continue;
+          const d = Math.hypot(v.pos.x - local.pos.x, v.pos.z - local.pos.z);
+          if (d <= bestDist) {
+            bestDist = d;
+            nearestLabel = VEHICLE_ARCHETYPES[v.archetype].label;
+          }
+        }
+        if (nearestLabel) {
+          this.interactEl.style.display = 'block';
+          this.interactEl.textContent = `[F] Enter ${nearestLabel}`;
+        } else {
+          this.interactEl.style.display = 'none';
+        }
       }
     }
   }
@@ -266,6 +325,10 @@ export class HudView {
   }
 
   dispose(): void {
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
     this.el.remove();
   }
 }

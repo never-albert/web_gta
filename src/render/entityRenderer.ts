@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { VEHICLE_ARCHETYPES } from '../sim/constants';
-import type { PickupState, PlayerState, VehicleState, WorldSnapshot } from '../sim/types';
+import type {
+  PedestrianState,
+  PickupState,
+  PlayerState,
+  VehicleState,
+  WorldSnapshot,
+} from '../sim/types';
 
 interface PlayerMeshSet {
   group: THREE.Group;
@@ -35,6 +41,18 @@ interface OfficerMeshSet {
 interface PickupMeshSet {
   group: THREE.Group;
   phase: number;
+}
+
+interface PedestrianMeshSet {
+  group: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  walkPhase: number;
+  lastX: number;
+  lastZ: number;
+  dead: boolean;
 }
 
 function disposeGroup(group: THREE.Object3D): void {
@@ -85,11 +103,73 @@ export class EntityRenderer {
   private vehicleMeshes = new Map<string, VehicleMeshSet>();
   private officerMeshes = new Map<string, OfficerMeshSet>();
   private pickupMeshes = new Map<string, PickupMeshSet>();
+  private pedestrianMeshes = new Map<string, PedestrianMeshSet>();
+  private pedTorsoGeo = new THREE.BoxGeometry(0.5, 0.62, 0.3);
+  private pedHeadGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
+  private pedLegGeo = new THREE.BoxGeometry(0.2, 0.56, 0.2);
+  private pedArmGeo = new THREE.BoxGeometry(0.16, 0.5, 0.16);
+  private pedSkinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.75 });
+  private pedLegMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  private pedShirtMats = new Map<number, THREE.MeshStandardMaterial>();
   private sirenTimer = 0;
   private pickupClock = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  private getPedShirtMat(color: number): THREE.MeshStandardMaterial {
+    let mat = this.pedShirtMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75 });
+      this.pedShirtMats.set(color, mat);
+    }
+    return mat;
+  }
+
+  private createPedestrianMesh(p: PedestrianState): PedestrianMeshSet {
+    const group = new THREE.Group();
+    group.rotation.order = 'YXZ';
+    const shirtMat = this.getPedShirtMat(p.color);
+
+    const torso = new THREE.Mesh(this.pedTorsoGeo, shirtMat);
+    torso.position.y = 0.15;
+    torso.castShadow = true;
+    group.add(torso);
+
+    const head = new THREE.Mesh(this.pedHeadGeo, this.pedSkinMat);
+    head.position.y = 0.68;
+    head.castShadow = true;
+    group.add(head);
+
+    const leftArm = new THREE.Mesh(this.pedArmGeo, shirtMat);
+    leftArm.position.set(-0.35, 0.15, 0);
+    leftArm.castShadow = true;
+    const rightArm = new THREE.Mesh(this.pedArmGeo, shirtMat);
+    rightArm.position.set(0.35, 0.15, 0);
+    rightArm.castShadow = true;
+    group.add(leftArm, rightArm);
+
+    const leftLeg = new THREE.Mesh(this.pedLegGeo, this.pedLegMat);
+    leftLeg.position.set(-0.13, -0.5, 0);
+    leftLeg.castShadow = true;
+    const rightLeg = new THREE.Mesh(this.pedLegGeo, this.pedLegMat);
+    rightLeg.position.set(0.13, -0.5, 0);
+    rightLeg.castShadow = true;
+    group.add(leftLeg, rightLeg);
+
+    this.scene.add(group);
+    return {
+      group,
+      leftLeg,
+      rightLeg,
+      leftArm,
+      rightArm,
+      walkPhase: 0,
+      lastX: p.pos.x,
+      lastZ: p.pos.z,
+      dead: p.state === 'dead',
+    };
   }
 
   private createPlayerMesh(p: PlayerState): PlayerMeshSet {
@@ -507,6 +587,45 @@ export class EntityRenderer {
         this.pickupMeshes.delete(id);
       }
     }
+
+    const activePedestrians = new Set<string>();
+    for (const ped of snapshot.pedestrians ?? []) {
+      activePedestrians.add(ped.id);
+      let entry = this.pedestrianMeshes.get(ped.id);
+      if (!entry) {
+        entry = this.createPedestrianMesh(ped);
+        this.pedestrianMeshes.set(ped.id, entry);
+      }
+      const dead = ped.state === 'dead';
+      const moved = Math.hypot(ped.pos.x - entry.lastX, ped.pos.z - entry.lastZ);
+      entry.lastX = ped.pos.x;
+      entry.lastZ = ped.pos.z;
+      entry.dead = dead;
+      entry.group.position.set(ped.pos.x, dead ? 0.55 : ped.pos.y, ped.pos.z);
+      entry.group.rotation.set(0, ped.yaw, dead ? Math.PI / 2 : 0);
+
+      if (!dead && moved > 0.005) {
+        const fleeing = ped.state === 'flee';
+        entry.walkPhase += Math.min(1, moved * 6) * (fleeing ? 2.1 : 1.5);
+        const swing = Math.sin(entry.walkPhase) * (fleeing ? 0.75 : 0.5);
+        entry.leftLeg.rotation.x = swing;
+        entry.rightLeg.rotation.x = -swing;
+        entry.leftArm.rotation.x = -swing * 0.8;
+        entry.rightArm.rotation.x = swing * 0.8;
+      } else {
+        entry.leftLeg.rotation.x = 0;
+        entry.rightLeg.rotation.x = 0;
+        entry.leftArm.rotation.x = 0;
+        entry.rightArm.rotation.x = 0;
+      }
+    }
+
+    for (const [id, entry] of this.pedestrianMeshes) {
+      if (!activePedestrians.has(id)) {
+        this.scene.remove(entry.group);
+        this.pedestrianMeshes.delete(id);
+      }
+    }
   }
 
   dispose(): void {
@@ -526,9 +645,21 @@ export class EntityRenderer {
       this.scene.remove(e.group);
       disposeGroup(e.group);
     }
+    for (const e of this.pedestrianMeshes.values()) {
+      this.scene.remove(e.group);
+    }
     this.playerMeshes.clear();
     this.vehicleMeshes.clear();
     this.officerMeshes.clear();
     this.pickupMeshes.clear();
+    this.pedestrianMeshes.clear();
+    this.pedTorsoGeo.dispose();
+    this.pedHeadGeo.dispose();
+    this.pedLegGeo.dispose();
+    this.pedArmGeo.dispose();
+    this.pedSkinMat.dispose();
+    this.pedLegMat.dispose();
+    for (const mat of this.pedShirtMats.values()) mat.dispose();
+    this.pedShirtMats.clear();
   }
 }
