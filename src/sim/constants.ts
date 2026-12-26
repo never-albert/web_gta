@@ -31,6 +31,8 @@ export const OFFICER_DESPAWN_S = 10;
 export const WANTED_MAX_STARS = 5;
 export const WANTED_DECAY_S = 20;
 export const WANTED_POLICE_RADIUS = 45;
+export const WANTED_FAR_DISTANCE = 110;
+export const WANTED_FAR_EVADE_S = 6;
 export const POLICE_RESPONSE_DELAY_BY_STARS = [0, 6.5, 5.5, 4.5, 3.5, 2.5];
 export const POLICE_SPAWN_MIN_DIST = 95;
 export const POLICE_SPAWN_MAX_DIST = 150;
@@ -50,6 +52,21 @@ export const STORE_ROBBERY_TIME_S = 3.0;
 export const STORE_ROBBERY_REWARD = 250;
 export const STORE_ROBBERY_COOLDOWN_S = 45;
 export const STORE_ROBBERY_STARS = 2;
+
+export const JEWELRY_RADIUS = 4.5;
+export const JEWELRY_CASE_TIME_S = 1.6;
+export const JEWELRY_CASE_REWARD = 500;
+export const JEWELRY_COOLDOWN_S = 90;
+
+export const GARAGE_RADIUS = 5.0;
+export const GARAGE_RESPRAY_TIME_S = 1.2;
+export const GARAGE_RESPRAY_COST = 150;
+export const GARAGE_COOLDOWN_S = 8;
+export const GARAGE_MAX_SPEED = 4;
+export const GARAGE_RESPRAY_COLORS = [
+  0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xf97316, 0xa855f7, 0xec4899, 0x14b8a6, 0xf8fafc,
+  0x0f172a,
+];
 
 export const HEALTH_REGEN_DELAY_S = 6;
 export const HEALTH_REGEN_PER_S = 2;

@@ -97,6 +97,29 @@ export interface StoreDef {
   yaw: number;
 }
 
+export interface JewelryCaseDef {
+  id: string;
+  x: number;
+  z: number;
+}
+
+export interface JewelryStoreDef {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+  cases: JewelryCaseDef[];
+}
+
+export interface GarageDef {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 export interface CityData {
   seed: number;
   blocks: BlockMeta[];
@@ -109,6 +132,8 @@ export interface CityData {
   playerSpawns: SpawnPoint[];
   vehicleSpawns: VehicleSpawnPoint[];
   stores?: StoreDef[];
+  jewelryStores?: JewelryStoreDef[];
+  garages?: GarageDef[];
 }
 
 const DOWNTOWN_COLORS = [0x94a3b8, 0xcbd5e1, 0x7dd3fc, 0xe2e8f0, 0xa5b4fc, 0xfde68a];
@@ -161,6 +186,8 @@ export function generateCity(seed: number): CityData {
   const ramps: RampDef[] = [];
   const props: StreetPropDef[] = [];
   const stores: StoreDef[] = [];
+  const jewelryStores: JewelryStoreDef[] = [];
+  const garages: GarageDef[] = [];
 
   const beachPalms: BeachZoneDef['palms'] = [];
   const beachUmbrellas: BeachZoneDef['umbrellas'] = [];
@@ -294,10 +321,15 @@ export function generateCity(seed: number): CityData {
         const count = 3 + (rand() > 0.45 ? 1 : 0);
         for (let s = 0; s < count; s++) {
           const lot = subLots[s];
-          const width = 13 + rand() * 4.5;
-          const depth = 13 + rand() * 4.5;
-          const height = 18 + rand() * 16; // 18..34m
-          const isTallest = !helipadPlaced && height > 28;
+          const isJewelry = row === 1 && col === 1 && s === 2;
+          const rolledWidth = 13 + rand() * 4.5;
+          const rolledDepth = 13 + rand() * 4.5;
+          const rolledHeight = 18 + rand() * 16; // 18..34m
+          const rolledColor = DOWNTOWN_COLORS[Math.floor(rand() * DOWNTOWN_COLORS.length)];
+          const width = isJewelry ? 15 : rolledWidth;
+          const depth = isJewelry ? 13 : rolledDepth;
+          const height = isJewelry ? 12 : rolledHeight;
+          const isTallest = !isJewelry && !helipadPlaced && height > 28;
           if (isTallest) helipadPlaced = true;
           buildings.push({
             id: `b_${blockIdx}_${s}`,
@@ -306,12 +338,27 @@ export function generateCity(seed: number): CityData {
             width,
             depth,
             height,
-            color: DOWNTOWN_COLORS[Math.floor(rand() * DOWNTOWN_COLORS.length)],
-            accentColor: 0x0ea5e9,
-            style: 'skyscraper',
-            hasRoofAc: !isTallest,
+            color: isJewelry ? 0x1e293b : rolledColor,
+            accentColor: isJewelry ? 0xfacc15 : 0x0ea5e9,
+            style: isJewelry ? 'commercial' : 'skyscraper',
+            hasRoofAc: isJewelry ? false : !isTallest,
             hasHelipad: isTallest,
+            signText: isJewelry ? 'VANGELICO' : undefined,
           });
+          if (isJewelry) {
+            jewelryStores.push({
+              id: `jewelry_${blockIdx}`,
+              name: 'Vangelico Jewelry',
+              x: centerX - 10.5,
+              z: centerZ + 19.5,
+              yaw: 0,
+              cases: [
+                { id: `jewelry_case_${blockIdx}_0`, x: centerX - 13.5, z: centerZ + 18.4 },
+                { id: `jewelry_case_${blockIdx}_1`, x: centerX - 10.5, z: centerZ + 18.4 },
+                { id: `jewelry_case_${blockIdx}_2`, x: centerX - 7.5, z: centerZ + 18.4 },
+              ],
+            });
+          }
         }
       } else if (district === 'commercial') {
         const subLots = [
@@ -498,6 +545,12 @@ export function generateCity(seed: number): CityData {
     lifeguardTowers,
   };
 
+  garages.push(
+    { id: 'garage_downtown', name: "Pay 'n' Spray", x: -58, z: 14, yaw: 0 },
+    { id: 'garage_commercial', name: "Pay 'n' Spray", x: 39.5, z: 112.5, yaw: 0 },
+    { id: 'garage_industrial', name: "Pay 'n' Spray", x: -87, z: 112.5, yaw: 0 },
+  );
+
   return {
     seed,
     blocks,
@@ -510,5 +563,7 @@ export function generateCity(seed: number): CityData {
     playerSpawns,
     vehicleSpawns,
     stores,
+    jewelryStores,
+    garages,
   };
 }

@@ -1,5 +1,11 @@
 import {
   ENTER_VEHICLE_RADIUS,
+  GARAGE_MAX_SPEED,
+  GARAGE_RADIUS,
+  GARAGE_RESPRAY_COST,
+  GARAGE_RESPRAY_TIME_S,
+  JEWELRY_CASE_TIME_S,
+  JEWELRY_RADIUS,
   STORE_ROBBERY_RADIUS,
   STORE_ROBBERY_TIME_S,
   VEHICLE_ARCHETYPES,
@@ -253,14 +259,35 @@ export class HudView {
     this.ammoEl.className = local.reloading ? 'weapon-ammo reloading' : 'weapon-ammo';
 
     const stores = snapshot.stores ?? [];
+    const jewelryStores = snapshot.jewelryStores ?? [];
+    const garages = snapshot.garages ?? [];
+
+    let progress: { pct: number; text: string } | null = null;
     const robbing = stores.find(
       (s) => s.robberyPlayerId === localPlayerId && s.robberyProgress > 0,
     );
-    if (robbing && !local.dead) {
+    if (robbing) {
       const pct = Math.min(100, (robbing.robberyProgress / STORE_ROBBERY_TIME_S) * 100);
+      progress = { pct, text: `Robbing ${robbing.name}... ${Math.round(pct)}%` };
+    }
+    const smashing = jewelryStores.find(
+      (s) => s.activePlayerId === localPlayerId && s.caseProgress > 0,
+    );
+    if (smashing && !progress) {
+      const pct = Math.min(100, (smashing.caseProgress / JEWELRY_CASE_TIME_S) * 100);
+      progress = { pct, text: `Smashing ${smashing.name} case... ${Math.round(pct)}%` };
+    }
+    const respraying = garages.find(
+      (g) => g.resprayPlayerId === localPlayerId && g.resprayProgress > 0,
+    );
+    if (respraying && !progress) {
+      const pct = Math.min(100, (respraying.resprayProgress / GARAGE_RESPRAY_TIME_S) * 100);
+      progress = { pct, text: `Respraying... ${Math.round(pct)}%` };
+    }
+    if (progress && !local.dead) {
       this.progressEl.style.display = 'block';
-      this.progressFill.style.width = `${pct}%`;
-      this.progressText.textContent = `Robbing ${robbing.name}... ${Math.round(pct)}%`;
+      this.progressFill.style.width = `${progress.pct}%`;
+      this.progressText.textContent = progress.text;
     } else {
       this.progressEl.style.display = 'none';
     }
@@ -282,12 +309,53 @@ export class HudView {
     if (driving) {
       this.speedEl.textContent = `${Math.round(local.speed * 3.6)} km/h`;
       this.interactEl.style.display = 'block';
-      this.interactEl.textContent = '[F] Exit Vehicle';
+      const nearGarage =
+        local.seatIndex === 0
+          ? garages.find(
+              (g) => Math.hypot(g.x - local.pos.x, g.z - local.pos.z) <= GARAGE_RADIUS,
+            )
+          : undefined;
+      if (nearGarage) {
+        if (nearGarage.cooldown > 0) {
+          this.interactEl.textContent = `${nearGarage.name} cooling down (${Math.ceil(nearGarage.cooldown)}s)`;
+        } else if (local.cash < GARAGE_RESPRAY_COST) {
+          this.interactEl.textContent = `Need $${GARAGE_RESPRAY_COST} to respray`;
+        } else if (nearGarage.resprayPlayerId === localPlayerId) {
+          this.interactEl.textContent = 'Respraying...';
+        } else if (nearGarage.resprayPlayerId !== null) {
+          this.interactEl.textContent = `${nearGarage.name} in use`;
+        } else if (local.speed > GARAGE_MAX_SPEED) {
+          this.interactEl.textContent = `${nearGarage.name} — stop to respray`;
+        } else {
+          this.interactEl.textContent =
+            local.wantedStars > 0
+              ? `[F] Hold to respray & lose cops ($${GARAGE_RESPRAY_COST})`
+              : `[F] Hold to respray ($${GARAGE_RESPRAY_COST})`;
+        }
+      } else {
+        this.interactEl.textContent = '[F] Exit Vehicle';
+      }
     } else {
+      const nearJewelry = jewelryStores.find(
+        (s) => Math.hypot(s.x - local.pos.x, s.z - local.pos.z) <= JEWELRY_RADIUS,
+      );
       const nearStore = stores.find(
         (s) => Math.hypot(s.x - local.pos.x, s.z - local.pos.z) <= STORE_ROBBERY_RADIUS,
       );
-      if (nearStore) {
+      if (nearJewelry) {
+        this.interactEl.style.display = 'block';
+        const smashed = nearJewelry.cases.filter((c) => c.smashed).length;
+        const total = nearJewelry.cases.length;
+        if (nearJewelry.cooldown > 0) {
+          this.interactEl.textContent = `${nearJewelry.name} restocking (${Math.ceil(nearJewelry.cooldown)}s)`;
+        } else if (nearJewelry.activePlayerId === localPlayerId) {
+          this.interactEl.textContent = `Smashing ${nearJewelry.name} case...`;
+        } else if (nearJewelry.activePlayerId !== null) {
+          this.interactEl.textContent = `${nearJewelry.name} is being robbed`;
+        } else {
+          this.interactEl.textContent = `[F] Hold to smash case (${smashed}/${total})`;
+        }
+      } else if (nearStore) {
         this.interactEl.style.display = 'block';
         if (nearStore.cooldown > 0) {
           this.interactEl.textContent = `${nearStore.name} restocking (${Math.ceil(nearStore.cooldown)}s)`;

@@ -31,4 +31,5 @@ export interface SimVehicle {
   drifting: boolean;
   spawnedSeq: number;
   aiControlled: boolean;
+  color?: number;
 }

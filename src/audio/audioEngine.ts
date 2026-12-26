@@ -319,6 +319,45 @@ export class AudioEngine {
     }
   }
 
+  playGlassSmash(distance = 0): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const att = clamp01(1 - distance / 70);
+    if (att <= 0.01) return;
+    try {
+      this.playNoise(ctx, 0.24, 'highpass', 4200, 1600, 0.32 * att);
+      this.playTone(ctx, 'triangle', 2100, 900, 0.16, 0.14 * att);
+      this.playTone(ctx, 'sine', 3200, 1800, 0.1, 0.08 * att, 0.04);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
+  playAlarm(distance = 0): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const att = clamp01(1 - distance / 90);
+    if (att <= 0.01) return;
+    try {
+      this.playTone(ctx, 'square', 880, 880, 0.14, 0.07 * att);
+      this.playTone(ctx, 'square', 660, 660, 0.14, 0.07 * att, 0.16);
+      this.playTone(ctx, 'square', 880, 880, 0.14, 0.07 * att, 0.32);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
+  playSpray(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    try {
+      this.playNoise(ctx, 0.65, 'bandpass', 2600, 1100, 0.2);
+      this.playTone(ctx, 'sine', 520, 780, 0.35, 0.06, 0.25);
+    } catch {
+      // ignore audio failures
+    }
+  }
+
   playCrash(distance: number): void {
     const ctx = this.ready();
     if (!ctx) return;

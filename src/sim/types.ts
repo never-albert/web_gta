@@ -104,6 +104,7 @@ export interface VehicleState {
   burned?: boolean;
   respawnTimer?: number;
   drifting?: boolean;
+  color?: number;
 }
 
 export interface PoliceOfficerState {
@@ -135,6 +136,34 @@ export interface StoreState {
   robberyPlayerId: string | null;
 }
 
+export interface JewelryCaseState {
+  id: string;
+  x: number;
+  z: number;
+  smashed: boolean;
+}
+
+export interface JewelryStoreState {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  cooldown: number;
+  caseProgress: number;
+  activePlayerId: string | null;
+  cases: JewelryCaseState[];
+}
+
+export interface GarageState {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  cooldown: number;
+  resprayProgress: number;
+  resprayPlayerId: string | null;
+}
+
 export interface WorldSnapshot {
   tick: number;
   serverTimeMs: number;
@@ -147,6 +176,8 @@ export interface WorldSnapshot {
   knockedProps?: string[];
   pedestrians?: PedestrianState[];
   stores?: StoreState[];
+  jewelryStores?: JewelryStoreState[];
+  garages?: GarageState[];
 }
 
 export interface GunshotEvent {
@@ -205,6 +236,39 @@ export interface StoreRobberyEvent {
   reward: number;
 }
 
+export interface JewelryHeistEvent {
+  type: 'jewelry_heist';
+  playerId: string;
+  playerName: string;
+  storeId: string;
+  storeName: string;
+  caseIndex: number;
+  reward: number;
+  casesSmashed: number;
+  casesTotal: number;
+  completed: boolean;
+  pos: Vec3;
+}
+
+export interface VehicleResprayedEvent {
+  type: 'vehicle_resprayed';
+  playerId: string;
+  playerName: string;
+  vehicleId: string;
+  garageId: string;
+  garageName: string;
+  cost: number;
+  color: number;
+  clearedWanted: boolean;
+}
+
+export interface WantedEvadedEvent {
+  type: 'wanted_evaded';
+  playerId: string;
+  playerName: string;
+  reward: number;
+}
+
 export type SimEvent =
   | GunshotEvent
   | ExplosionEvent
@@ -212,7 +276,10 @@ export type SimEvent =
   | MissionEvent
   | PickupEvent
   | PropBreakEvent
-  | StoreRobberyEvent;
+  | StoreRobberyEvent
+  | JewelryHeistEvent
+  | VehicleResprayedEvent
+  | WantedEvadedEvent;
 
 export interface ShopRequest {
   archetype: VehicleArchetypeId;

@@ -34,12 +34,22 @@ export function applyArcadeVehicleControl(
   const pos = body.translation();
   const rot = body.rotation();
   const vel = body.linvel();
+  const up = rotateVecByQuat({ x: 0, y: 1, z: 0 }, rot);
+  const speedSq = vel.x * vel.x + vel.y * vel.y + vel.z * vel.z;
+  if (
+    Math.abs(input.throttle) < 0.01 &&
+    Math.abs(input.steer) < 0.01 &&
+    !input.handbrake &&
+    speedSq < 0.01 &&
+    up.y >= 0.96
+  ) {
+    return { speed: 0, drifting: false };
+  }
   const angVel = body.angvel();
 
   // Local basis vectors in world space (+Z forward, +X right, +Y up)
   const forward = rotateVecByQuat({ x: 0, y: 0, z: 1 }, rot);
   const right = rotateVecByQuat({ x: 1, y: 0, z: 0 }, rot);
-  const up = rotateVecByQuat({ x: 0, y: 1, z: 0 }, rot);
 
   // Ground check raycast from chassis center
   const ray = physics.castRay(

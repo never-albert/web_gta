@@ -78,6 +78,34 @@ export class MinimapView {
       ctx.strokeRect(sx - 3.5, sz - 3.5, 7, 7);
     }
 
+    for (const store of snapshot.jewelryStores ?? []) {
+      const [sx, sz] = this.toMapClamped(store.x, store.z, 6);
+      ctx.save();
+      ctx.translate(sx, sz);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle =
+        store.cooldown > 0 ? '#64748b' : store.activePlayerId !== null ? '#fb923c' : '#facc15';
+      ctx.fillRect(-3.8, -3.8, 7.6, 7.6);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-3.8, -3.8, 7.6, 7.6);
+      ctx.restore();
+    }
+
+    for (const garage of snapshot.garages ?? []) {
+      const [gx, gz] = this.toMapClamped(garage.x, garage.z, 6);
+      ctx.fillStyle = garage.cooldown > 0 ? '#64748b' : '#38bdf8';
+      ctx.fillRect(gx - 4, gz - 4, 8, 8);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(gx - 4, gz - 4, 8, 8);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 7px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('P', gx, gz + 0.5);
+    }
+
     ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
     for (const ped of snapshot.pedestrians ?? []) {
       if (ped.state === 'dead') continue;

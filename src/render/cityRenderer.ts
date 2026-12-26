@@ -8,7 +8,7 @@ import {
 } from '../sim/constants';
 import type { BuildingDef, CityData } from '../world/cityGenerator';
 import { collectWorldProps } from '../world/props';
-import type { StoreState } from '../sim/types';
+import type { GarageState, JewelryStoreState, StoreState } from '../sim/types';
 
 interface PropMeshEntry {
   root: THREE.Group;
@@ -25,6 +25,15 @@ interface StoreMarkerEntry {
   beamMat: THREE.MeshBasicMaterial;
   spriteMat: THREE.SpriteMaterial;
 }
+
+interface JewelryMarkerEntry extends StoreMarkerEntry {}
+
+interface JewelryCaseEntry {
+  glass: THREE.Mesh;
+  gem: THREE.Mesh;
+}
+
+interface GarageMarkerEntry extends StoreMarkerEntry {}
 
 function createSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -231,6 +240,55 @@ function createStoreSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createJewelrySignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 112, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = '#fde68a';
+  ctx.font = 'bold 38px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('VANGELICO', 128, 50);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('JEWELERS', 128, 94);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createGarageSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 112, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = '#e0f2fe';
+  ctx.font = 'bold 40px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText("PAY 'N'", 128, 46);
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('SPRAY', 128, 92);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createHelipadTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -275,6 +333,11 @@ export class CityScene {
   private propsSynced = false;
   private storeMarkers = new Map<string, StoreMarkerEntry>();
   private storeMarkerTime = 0;
+  private jewelryMarkers = new Map<string, JewelryMarkerEntry>();
+  private jewelryCases = new Map<string, JewelryCaseEntry>();
+  private jewelryMarkerTime = 0;
+  private garageMarkers = new Map<string, GarageMarkerEntry>();
+  private garageMarkerTime = 0;
 
   constructor(container: HTMLElement, city: CityData) {
     this.container = container;
@@ -303,6 +366,8 @@ export class CityScene {
     this.buildRamps(city);
     this.buildWorldProps(city);
     this.buildStores(city);
+    this.buildJewelry(city);
+    this.buildGarages(city);
   }
 
   private buildStores(city: CityData): void {
@@ -376,6 +441,202 @@ export class CityScene {
       const pulse = 1 + Math.sin(this.storeMarkerTime * 4) * 0.08;
       marker.ring.scale.setScalar(pulse);
       marker.sprite.position.y = 3.9 + Math.sin(this.storeMarkerTime * 2.2) * 0.12;
+    }
+  }
+
+  private buildJewelry(city: CityData): void {
+    const stores = city.jewelryStores ?? [];
+    if (stores.length === 0) return;
+    const ringGeo = new THREE.RingGeometry(1.7, 2.15, 28);
+    const beamGeo = new THREE.CylinderGeometry(0.95, 0.95, 5, 12, 1, true);
+    const signTex = createJewelrySignTexture();
+    const pedestalGeo = new THREE.BoxGeometry(0.95, 0.9, 0.95);
+    const pedestalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.4,
+      metalness: 0.3,
+    });
+    const glassGeo = new THREE.BoxGeometry(0.78, 0.7, 0.78);
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbfdbfe,
+      transparent: true,
+      opacity: 0.35,
+      roughness: 0.1,
+      metalness: 0.2,
+    });
+    const gemGeo = new THREE.OctahedronGeometry(0.22);
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.5,
+      roughness: 0.2,
+      metalness: 0.6,
+    });
+    this.disposables.push(
+      ringGeo,
+      beamGeo,
+      signTex,
+      pedestalGeo,
+      pedestalMat,
+      glassGeo,
+      glassMat,
+      gemGeo,
+      gemMat,
+    );
+
+    for (const store of stores) {
+      const group = new THREE.Group();
+      group.position.set(store.x, 0, store.z);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.16;
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 2.6;
+
+      const spriteMat = new THREE.SpriteMaterial({
+        map: signTex,
+        transparent: true,
+        depthWrite: false,
+        color: 0xfacc15,
+      });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(4.2, 2.1, 1);
+      sprite.position.y = 4.1;
+
+      group.add(ring, beam, sprite);
+      this.scene.add(group);
+      this.disposables.push(ringMat, beamMat, spriteMat);
+      this.jewelryMarkers.set(store.id, { ring, beam, sprite, ringMat, beamMat, spriteMat });
+
+      for (const c of store.cases) {
+        const caseGroup = new THREE.Group();
+        caseGroup.position.set(c.x, 0, c.z);
+        const pedestal = new THREE.Mesh(pedestalGeo, pedestalMat);
+        pedestal.position.y = 0.45;
+        pedestal.castShadow = true;
+        pedestal.receiveShadow = true;
+        const glass = new THREE.Mesh(glassGeo, glassMat);
+        glass.position.y = 1.15;
+        const gem = new THREE.Mesh(gemGeo, gemMat);
+        gem.position.y = 1.15;
+        caseGroup.add(pedestal, glass, gem);
+        this.scene.add(caseGroup);
+        this.jewelryCases.set(c.id, { glass, gem });
+      }
+    }
+  }
+
+  updateJewelry(stores: readonly JewelryStoreState[], dt: number): void {
+    this.jewelryMarkerTime += dt;
+    for (const state of stores) {
+      const marker = this.jewelryMarkers.get(state.id);
+      if (marker) {
+        let color = 0xfacc15;
+        let beamOpacity = 0.18;
+        if (state.cooldown > 0) {
+          color = 0x64748b;
+          beamOpacity = 0.05;
+        } else if (state.activePlayerId !== null) {
+          color = 0xfb923c;
+          beamOpacity = 0.28;
+        }
+        marker.ringMat.color.setHex(color);
+        marker.beamMat.color.setHex(color);
+        marker.beamMat.opacity = beamOpacity;
+        marker.spriteMat.color.setHex(color);
+        const pulse = 1 + Math.sin(this.jewelryMarkerTime * 4) * 0.08;
+        marker.ring.scale.setScalar(pulse);
+        marker.sprite.position.y = 4.1 + Math.sin(this.jewelryMarkerTime * 2.2) * 0.12;
+      }
+      for (const c of state.cases) {
+        const entry = this.jewelryCases.get(c.id);
+        if (!entry) continue;
+        entry.glass.visible = !c.smashed;
+        entry.gem.visible = !c.smashed;
+      }
+    }
+  }
+
+  private buildGarages(city: CityData): void {
+    const garages = city.garages ?? [];
+    if (garages.length === 0) return;
+    const ringGeo = new THREE.RingGeometry(1.8, 2.25, 28);
+    const beamGeo = new THREE.CylinderGeometry(0.95, 0.95, 4.5, 12, 1, true);
+    const signTex = createGarageSignTexture();
+    this.disposables.push(ringGeo, beamGeo, signTex);
+
+    for (const garage of garages) {
+      const group = new THREE.Group();
+      group.position.set(garage.x, 0, garage.z);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.16;
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 2.4;
+
+      const spriteMat = new THREE.SpriteMaterial({
+        map: signTex,
+        transparent: true,
+        depthWrite: false,
+        color: 0x38bdf8,
+      });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(4.2, 2.1, 1);
+      sprite.position.y = 4.0;
+
+      group.add(ring, beam, sprite);
+      this.scene.add(group);
+      this.disposables.push(ringMat, beamMat, spriteMat);
+      this.garageMarkers.set(garage.id, { ring, beam, sprite, ringMat, beamMat, spriteMat });
+    }
+  }
+
+  updateGarages(garages: readonly GarageState[], dt: number): void {
+    this.garageMarkerTime += dt;
+    for (const state of garages) {
+      const marker = this.garageMarkers.get(state.id);
+      if (!marker) continue;
+      const color = state.cooldown > 0 ? 0x64748b : 0x38bdf8;
+      const beamOpacity = state.cooldown > 0 ? 0.05 : 0.16;
+      marker.ringMat.color.setHex(color);
+      marker.beamMat.color.setHex(color);
+      marker.beamMat.opacity = beamOpacity;
+      marker.spriteMat.color.setHex(color);
+      const pulse = 1 + Math.sin(this.garageMarkerTime * 4) * 0.08;
+      marker.ring.scale.setScalar(pulse);
+      marker.sprite.position.y = 4.0 + Math.sin(this.garageMarkerTime * 2.2) * 0.12;
     }
   }
 
@@ -1275,6 +1536,9 @@ export class CityScene {
     for (const d of this.disposables) d.dispose();
     this.propMeshes.clear();
     this.storeMarkers.clear();
+    this.jewelryMarkers.clear();
+    this.jewelryCases.clear();
+    this.garageMarkers.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

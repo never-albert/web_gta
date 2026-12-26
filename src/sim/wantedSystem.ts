@@ -1,4 +1,10 @@
-import { WANTED_DECAY_S, WANTED_MAX_STARS, WANTED_POLICE_RADIUS } from './constants';
+import {
+  WANTED_DECAY_S,
+  WANTED_FAR_DISTANCE,
+  WANTED_FAR_EVADE_S,
+  WANTED_MAX_STARS,
+  WANTED_POLICE_RADIUS,
+} from './constants';
 import type { Vec3 } from './types';
 
 export type CrimeType =
@@ -7,11 +13,13 @@ export type CrimeType =
   | 'police_car_theft'
   | 'police_kill'
   | 'store_robbery'
+  | 'jewelry_heist'
   | 'pedestrian_kill';
 
 export interface WantedState {
   stars: number;
   evasionTimer: number;
+  farTimer: number;
 }
 
 export class WantedSystem {
@@ -20,7 +28,7 @@ export class WantedSystem {
   private ensure(playerId: string): WantedState {
     let state = this.states.get(playerId);
     if (!state) {
-      state = { stars: 0, evasionTimer: 0 };
+      state = { stars: 0, evasionTimer: 0, farTimer: 0 };
       this.states.set(playerId, state);
     }
     return state;
@@ -45,24 +53,30 @@ export class WantedSystem {
       case 'store_robbery':
         next = state.stars + 2;
         break;
+      case 'jewelry_heist':
+        next = state.stars + 1;
+        break;
       case 'pedestrian_kill':
         next = state.stars + 1;
         break;
     }
     state.stars = Math.max(0, Math.min(WANTED_MAX_STARS, next));
     state.evasionTimer = 0;
+    state.farTimer = 0;
   }
 
   resetWanted(playerId: string): void {
     const state = this.ensure(playerId);
     state.stars = 0;
     state.evasionTimer = 0;
+    state.farTimer = 0;
   }
 
   setStars(playerId: string, stars: number): void {
     const state = this.ensure(playerId);
     state.stars = Math.max(0, Math.min(WANTED_MAX_STARS, Math.floor(stars)));
     state.evasionTimer = 0;
+    state.farTimer = 0;
   }
 
   getStars(playerId: string): number {
@@ -80,26 +94,38 @@ export class WantedSystem {
       const pos = playerPositions.get(playerId);
       if (!pos) continue;
 
-      let policeNear = false;
+      let nearestPolice = Infinity;
       for (const pp of policePositions) {
         const dist = Math.hypot(pp.x - pos.x, pp.y - pos.y, pp.z - pos.z);
-        if (dist <= WANTED_POLICE_RADIUS) {
-          policeNear = true;
-          break;
-        }
+        if (dist < nearestPolice) nearestPolice = dist;
       }
-      if (policeNear) {
+      if (nearestPolice <= WANTED_POLICE_RADIUS) {
         state.evasionTimer = 0;
+        state.farTimer = 0;
         continue;
       }
 
       state.evasionTimer += dt;
+      if (policePositions.length > 0 && nearestPolice >= WANTED_FAR_DISTANCE) {
+        state.farTimer += dt;
+      } else {
+        state.farTimer = 0;
+      }
+      if (state.farTimer >= WANTED_FAR_EVADE_S) {
+        state.stars = 0;
+        state.evasionTimer = 0;
+        state.farTimer = 0;
+        evadedPlayerIds.push(playerId);
+        continue;
+      }
+
       while (state.evasionTimer >= WANTED_DECAY_S && state.stars > 0) {
         state.evasionTimer -= WANTED_DECAY_S;
         state.stars -= 1;
         if (state.stars <= 0) {
           state.stars = 0;
           state.evasionTimer = 0;
+          state.farTimer = 0;
           evadedPlayerIds.push(playerId);
           break;
         }

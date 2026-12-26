@@ -26,12 +26,21 @@ export interface CombatPedestrian {
   dead: boolean;
 }
 
+export interface CombatJewelryCase {
+  id: string;
+  storeId: string;
+  caseIndex: number;
+  pos: Vec3;
+  smashed: boolean;
+}
+
 export interface CombatContext {
   physics: PhysicsWorld;
   players: Map<string, SimPlayer>;
   vehicles: Map<string, SimVehicle>;
   getOfficers: () => CombatOfficer[];
   getPedestrians?: () => CombatPedestrian[];
+  getJewelryCases?: () => CombatJewelryCase[];
   getVehicleIdByCollider: (handle: number) => string | undefined;
   emit: (ev: SimEvent) => void;
   damageOfficer: (
@@ -43,6 +52,11 @@ export interface CombatContext {
   damagePedestrian?: (
     pedestrianId: string,
     damage: number,
+    attackerId: string | null,
+    cause: DamageCause,
+  ) => void;
+  smashJewelryCase?: (
+    caseId: string,
     attackerId: string | null,
     cause: DamageCause,
   ) => void;
@@ -115,6 +129,8 @@ export class CombatSystem {
         this.ctx.damageOfficer(hit.officerId, weapon.damage, shooter.id, weapon.id);
       } else if (hit.pedestrianId) {
         this.ctx.damagePedestrian?.(hit.pedestrianId, weapon.damage, shooter.id, weapon.id);
+      } else if (hit.jewelryCaseId) {
+        this.ctx.smashJewelryCase?.(hit.jewelryCaseId, shooter.id, weapon.id);
       } else if (hit.vehicleId) {
         this.applyVehicleDamage(hit.vehicleId, weapon.damage, shooter.id, weapon.id);
       }
@@ -140,6 +156,7 @@ export class CombatSystem {
     playerId?: string;
     officerId?: string;
     pedestrianId?: string;
+    jewelryCaseId?: string;
     vehicleId?: string;
   } {
     const worldHit = this.ctx.physics.castRay(origin, dir, maxDist);
@@ -151,6 +168,7 @@ export class CombatSystem {
     let playerId: string | undefined;
     let officerId: string | undefined;
     let pedestrianId: string | undefined;
+    let jewelryCaseId: string | undefined;
 
     for (const p of this.ctx.players.values()) {
       if (p.id === shooter.id || p.dead) continue;
@@ -161,6 +179,7 @@ export class CombatSystem {
         playerId = p.id;
         officerId = undefined;
         pedestrianId = undefined;
+        jewelryCaseId = undefined;
         vehicleId = undefined;
       }
     }
@@ -173,6 +192,7 @@ export class CombatSystem {
         officerId = o.id;
         playerId = undefined;
         pedestrianId = undefined;
+        jewelryCaseId = undefined;
         vehicleId = undefined;
       }
     }
@@ -185,6 +205,20 @@ export class CombatSystem {
         pedestrianId = ped.id;
         playerId = undefined;
         officerId = undefined;
+        jewelryCaseId = undefined;
+        vehicleId = undefined;
+      }
+    }
+
+    for (const c of this.ctx.getJewelryCases?.() ?? []) {
+      if (c.smashed) continue;
+      const t = raySphere(origin, dir, c.pos, 0.65);
+      if (t !== null && t < bestDist) {
+        bestDist = t;
+        jewelryCaseId = c.id;
+        playerId = undefined;
+        officerId = undefined;
+        pedestrianId = undefined;
         vehicleId = undefined;
       }
     }
@@ -198,6 +232,7 @@ export class CombatSystem {
       playerId,
       officerId,
       pedestrianId,
+      jewelryCaseId,
       vehicleId,
     };
   }

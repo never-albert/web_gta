@@ -156,6 +156,41 @@ async function startSessionInner(req: LobbyStartRequest): Promise<void> {
       } else {
         hud.showToast(`${ev.playerName} robbed ${ev.storeName}`);
       }
+    } else if (ev.type === 'jewelry_heist') {
+      const dist = dist3(localPos, ev.pos);
+      audio.playGlassSmash(dist);
+      audio.playAlarm(dist);
+      if (ev.playerId === session.localPlayerId) {
+        if (ev.completed) {
+          audio.playRobbery();
+          hud.showToast(
+            `${ev.storeName} heist complete! +$${ev.reward * ev.casesTotal} — lose the cops!`,
+          );
+        } else {
+          hud.showToast(
+            `Jewelry case smashed +$${ev.reward} (${ev.casesSmashed}/${ev.casesTotal})`,
+          );
+        }
+      } else {
+        hud.showToast(`${ev.playerName} smashed a ${ev.storeName} case`);
+      }
+    } else if (ev.type === 'vehicle_resprayed') {
+      if (ev.playerId === session.localPlayerId) {
+        audio.playSpray();
+        hud.showToast(
+          ev.clearedWanted
+            ? `Resprayed! Cops lost (-$${ev.cost})`
+            : `Resprayed (-$${ev.cost})`,
+        );
+      } else {
+        hud.showToast(`${ev.playerName} resprayed a car`);
+      }
+    } else if (ev.type === 'wanted_evaded') {
+      if (ev.playerId === session.localPlayerId) {
+        hud.showToast(`Lost the cops! +$${ev.reward}`);
+      } else {
+        hud.showToast(`${ev.playerName} lost the cops`);
+      }
     }
   };
   session.onEvent(handleEvent);
@@ -200,6 +235,8 @@ async function startSessionInner(req: LobbyStartRequest): Promise<void> {
       cityScene.setTimeOfDay(snap.timeOfDay ?? 0.16);
       cityScene.updateProps(snap.knockedProps ?? [], dt);
       cityScene.updateStores(snap.stores ?? [], dt);
+      cityScene.updateJewelry(snap.jewelryStores ?? [], dt);
+      cityScene.updateGarages(snap.garages ?? [], dt);
       const localMission = (snap.missions ?? []).find(
         (m) => m.playerId === session.localPlayerId,
       );

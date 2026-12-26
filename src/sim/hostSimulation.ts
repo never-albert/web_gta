@@ -14,6 +14,8 @@ import {
 } from './constants';
 import { CombatSystem, weaponLabelForCause, type CombatContext } from './combatSystem';
 import { EconomySystem, type ShopPurchaseResult } from './economySystem';
+import { GarageSystem } from './garageSystem';
+import { JewelrySystem } from './jewelrySystem';
 import { MissionSystem } from './missionSystem';
 import { PedestrianSystem } from './pedestrianSystem';
 import { PhysicsWorld } from './physicsWorld';
@@ -97,6 +99,8 @@ export class HostSimulation {
   private readonly policeAI: PoliceAI;
   private readonly props: PropSystem;
   private readonly stores: StoreSystem;
+  private readonly jewelry: JewelrySystem;
+  private readonly garages: GarageSystem;
   private readonly pedestrians: PedestrianSystem;
   private readonly combatRng: () => number;
   private readonly respawnRng: () => number;
@@ -118,6 +122,8 @@ export class HostSimulation {
     this.missions = new MissionSystem(city);
     this.props = new PropSystem(city);
     this.stores = new StoreSystem(city);
+    this.jewelry = new JewelrySystem(city);
+    this.garages = new GarageSystem(city);
     this.pedestrians = new PedestrianSystem(city, physics, (ped, attackerId, cause) => {
       if (!attackerId) return;
       const attacker = this.players.get(attackerId);
@@ -164,6 +170,7 @@ export class HostSimulation {
       vehicles: this.vehicles,
       getOfficers: () => this.policeAI.getOfficers(),
       getPedestrians: () => this.pedestrians.getCombatPedestrians(),
+      getJewelryCases: () => this.jewelry.getCombatCases(),
       getVehicleIdByCollider: (handle) => this.physics.getVehicleIdByCollider(handle),
       emit: (ev) => {
         this.events.push(ev);
@@ -172,6 +179,13 @@ export class HostSimulation {
         this.policeAI.damageOfficer(officerId, damage, attackerId, cause),
       damagePedestrian: (pedestrianId, damage, attackerId, cause) =>
         this.pedestrians.damagePedestrian(pedestrianId, damage, attackerId, cause),
+      smashJewelryCase: (caseId, attackerId, cause) => {
+        this.jewelry.smashCase(caseId, attackerId, cause, this.players, (ev) => {
+          this.events.push(ev);
+          const p = this.players.get(ev.playerId);
+          if (p && !p.dead) this.wanted.recordCrime(ev.playerId, 'jewelry_heist');
+        });
+      },
       onPlayerHit: (_victimId, attackerId, _cause) => {
         const attacker = this.players.get(attackerId);
         if (attacker && !attacker.dead) this.wanted.recordCrime(attackerId, 'assault');
@@ -202,6 +216,7 @@ export class HostSimulation {
         v.drifting = false;
         const iv = v as InternalVehicle;
         iv.policeTheftRecorded = false;
+        iv.color = undefined;
       },
       getPlayerRespawnPoint: () => this.findPlayerRespawnPoint(),
       getVehicleRespawnPoint: () => this.findVehicleRespawnPoint(),
@@ -405,8 +420,12 @@ export class HostSimulation {
       p.prevInteract = interactDown;
       if (p.dead || !interactPressed) continue;
       if (p.vehicleId !== null) {
+        if (this.garages.isPlayerInGarageZone(p, this.vehicles, this.physics)) continue;
         this.tryExitVehicle(p);
-      } else if (!this.stores.isPlayerInStoreZone(p)) {
+      } else if (
+        !this.stores.isPlayerInStoreZone(p) &&
+        !this.jewelry.isPlayerInJewelryZone(p)
+      ) {
         this.tryEnterNearestVehicle(p);
       }
     }
@@ -511,7 +530,14 @@ export class HostSimulation {
     const { evadedPlayerIds } = this.wanted.tick(dt, playerPositions, policePositions);
     for (const id of evadedPlayerIds) {
       const p = this.players.get(id);
-      if (p) p.cash += EVASION_REWARD;
+      if (!p) continue;
+      p.cash += EVASION_REWARD;
+      this.events.push({
+        type: 'wanted_evaded',
+        playerId: p.id,
+        playerName: p.name,
+        reward: EVASION_REWARD,
+      });
     }
 
     this.pickups.tick(dt, this.players, (ev) => {
@@ -525,6 +551,22 @@ export class HostSimulation {
       const p = this.players.get(ev.playerId);
       if (p && !p.dead) this.wanted.recordCrime(ev.playerId, 'store_robbery');
     });
+    this.jewelry.tick(dt, this.players, (ev) => {
+      this.events.push(ev);
+      const p = this.players.get(ev.playerId);
+      if (p && !p.dead) this.wanted.recordCrime(ev.playerId, 'jewelry_heist');
+    });
+    this.garages.tick(
+      dt,
+      this.players,
+      this.vehicles,
+      this.physics,
+      (playerId) => this.wanted.getStars(playerId),
+      (ev) => {
+        this.events.push(ev);
+        if (ev.clearedWanted) this.wanted.resetWanted(ev.playerId);
+      },
+    );
 
     const nowSec = this.tickCount * DT;
     for (const p of this.players.values()) {
@@ -786,6 +828,7 @@ export class HostSimulation {
         burned: v.burned,
         respawnTimer: v.respawnTimer,
         drifting: v.drifting,
+        color: v.color,
       });
     }
 
@@ -816,6 +859,8 @@ export class HostSimulation {
       knockedProps: this.props.getKnockedIds(),
       pedestrians: this.pedestrians.getPedestrians(),
       stores: this.stores.getStores(),
+      jewelryStores: this.jewelry.getJewelryStores(),
+      garages: this.garages.getGarages(),
     };
   }
 }

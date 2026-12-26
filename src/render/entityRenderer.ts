@@ -496,16 +496,17 @@ export class EntityRenderer {
       entry.group.quaternion.set(v.rot.x, v.rot.y, v.rot.z, v.rot.w);
 
       const spec = VEHICLE_ARCHETYPES[v.archetype];
+      const paintColor = v.color ?? spec.color;
       if (v.burned) {
         entry.paintMat.color.setHex(0x1f2937);
         entry.paintMat.roughness = 0.95;
         entry.paintMat.metalness = 0.05;
         entry.roofMat.color.setHex(0x1f2937);
       } else {
-        entry.paintMat.color.setHex(spec.color);
+        entry.paintMat.color.setHex(paintColor);
         entry.paintMat.roughness = 0.28;
         entry.paintMat.metalness = 0.35;
-        entry.roofMat.color.setHex(v.archetype === 'police' ? 0xf8fafc : spec.color);
+        entry.roofMat.color.setHex(v.archetype === 'police' ? 0xf8fafc : paintColor);
       }
 
       if (entry.lightRedMat && entry.lightBlueMat) {

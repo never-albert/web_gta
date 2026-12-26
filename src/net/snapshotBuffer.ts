@@ -131,6 +131,8 @@ export function interpolateSnapshots(a: WorldSnapshot, b: WorldSnapshot, t: numb
     knockedProps: b.knockedProps ?? a.knockedProps,
     pedestrians,
     stores: b.stores ?? a.stores,
+    jewelryStores: b.jewelryStores ?? a.jewelryStores,
+    garages: b.garages ?? a.garages,
   };
 }
 

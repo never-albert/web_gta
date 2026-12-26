@@ -236,17 +236,30 @@ export class PoliceAI {
           continue;
         }
         if (v.speed > 3.5) {
+          brain.stuckTimer = 0;
           brain.input = { throttle: -1, steer: 0, handbrake: v.speed > 8 };
-        } else {
-          const desiredYaw = Math.atan2(dx, dz);
-          const forward = rotateForward(tf.rot);
-          const currentYaw = Math.atan2(forward.x, forward.z);
-          const err = wrapAngle(desiredYaw - currentYaw);
-          brain.input = {
-            throttle: 0.5,
-            steer: Math.max(-1, Math.min(1, -err * 2.2)),
-            handbrake: false,
-          };
+          continue;
+        }
+        const desiredYaw = Math.atan2(dx, dz);
+        const forward = rotateForward(tf.rot);
+        const currentYaw = Math.atan2(forward.x, forward.z);
+        const err = wrapAngle(desiredYaw - currentYaw);
+        brain.input = {
+          throttle: 0.5,
+          steer: Math.max(-1, Math.min(1, -err * 2.2)),
+          handbrake: false,
+        };
+        if (v.speed < 1.5) brain.stuckTimer += dt;
+        else brain.stuckTimer = 0;
+        if (brain.stuckTimer > 1.0) {
+          brain.stuckTimer = 0;
+          const totalNow = this.countPoliceVehicles() + this.officers.length;
+          if (aliveOfficers < targetOfficers && totalNow < MAX_POLICE_UNITS) {
+            this.deployOfficer(tf.pos, target);
+            aliveOfficers += 1;
+            brain.deployed = true;
+            brain.input = { throttle: 0, steer: 0, handbrake: true };
+          }
         }
         continue;
       }
